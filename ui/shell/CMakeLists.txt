@@ -19,6 +19,7 @@ qt_add_qml_module(tve_shell
         TimelinePanel.qml
         TimelineMenus.qml
         ConfirmDialog.qml
+        AboutDialog.qml
         ClipEffectCard.qml
         ParamControl.qml
         ExportDialog.qml

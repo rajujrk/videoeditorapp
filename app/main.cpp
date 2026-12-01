@@ -19,9 +19,11 @@
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QTimer>
 #include <QtQml/qqmlextensionplugin.h>
 
@@ -216,6 +218,27 @@ int main(int argc, char* argv[])
     Language::instance()->apply();
     QQmlApplicationEngine engine;
     Language::create(&engine, nullptr);
+    {
+        QVariantMap appInfo;
+        appInfo.insert(QStringLiteral("version"), QStringLiteral(TVE_VERSION));
+        appInfo.insert(QStringLiteral("qtVersion"), QString::fromLatin1(qVersion()));
+#if defined(Q_OS_MACOS)
+        appInfo.insert(QStringLiteral("graphicsApi"), QStringLiteral("Metal"));
+#elif defined(Q_OS_WIN)
+        appInfo.insert(QStringLiteral("graphicsApi"), QStringLiteral("Direct3D 11"));
+#else
+        appInfo.insert(QStringLiteral("graphicsApi"), QStringLiteral("OpenGL"));
+#endif
+        appInfo.insert(QStringLiteral("platform"),
+                       QStringLiteral("%1 (%2)").arg(QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture()));
+#ifdef NDEBUG
+        appInfo.insert(QStringLiteral("buildType"), QStringLiteral("Release"));
+#else
+        appInfo.insert(QStringLiteral("buildType"), QStringLiteral("Debug"));
+#endif
+        appInfo.insert(QStringLiteral("language"), QStringLiteral("C++20"));
+        engine.rootContext()->setContextProperty(QStringLiteral("tveAppInfo"), appInfo);
+    }
     engine.addImageProvider(QString::fromLatin1(ThumbnailProvider::kId), new ThumbnailProvider);
     engine.addImageProvider(QString::fromLatin1(ImportThumbnailProvider::kId), new ImportThumbnailProvider);
     engine.addImageProvider(QString::fromLatin1(TemplatePreviewProvider::kId), new TemplatePreviewProvider);

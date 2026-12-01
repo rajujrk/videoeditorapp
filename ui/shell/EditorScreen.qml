@@ -21,6 +21,7 @@ Rectangle {
     // What the transport keys play: the timeline, or the source monitor while it is shown.
     readonly property var transport: playerPanel.transport
     signal homeRequested()
+    signal aboutRequested()
 
     color: Theme.color.canvas
 
@@ -123,6 +124,7 @@ Rectangle {
             onCloudSettingsRequested: cloudSettings.open()
             onWorkspaceChosen: (id) => editor.applyWorkspace(id)
             onSaveWorkspaceRequested: workspaceNameDialog.open()
+            onAboutRequested: editor.aboutRequested()
         }
 
         // Media files that moved: say so until they are found.

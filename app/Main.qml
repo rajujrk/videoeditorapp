@@ -119,6 +119,7 @@ ApplicationWindow {
                 project.importAndAppend(file)
                 root.screen = "editor"
             }
+            onAboutRequested: aboutDialog.open()
         }
 
         EditorScreen {
@@ -128,7 +129,13 @@ ApplicationWindow {
                 project.pause()
                 root.screen = "home"
             }
+            onAboutRequested: aboutDialog.open()
         }
+    }
+
+    AboutDialog {
+        id: aboutDialog
+        objectName: "aboutDialog"
     }
 
     FileDialog {

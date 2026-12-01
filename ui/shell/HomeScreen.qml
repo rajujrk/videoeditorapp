@@ -16,6 +16,7 @@ Rectangle {
     signal mediaDropped(url file)
     signal recoverRequested(string id)
     signal recentRequested(string path) // a recent project's card clicked: open it
+    signal aboutRequested()
 
     // "home" or "projects" (every recent project, to search and sort).
     property string page: "home"
@@ -177,11 +178,22 @@ Rectangle {
                     onActivated: Language.language = currentValue
                 }
 
-                IconButton {
-                    objectName: "themeToggle"
-                    iconName: Theme.dark ? "sun" : "moon"
-                    tip: Theme.dark ? qsTr("Light theme") : qsTr("Dark theme")
-                    onClicked: Theme.dark = !Theme.dark
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space.xs
+                    IconButton {
+                        objectName: "themeToggle"
+                        iconName: Theme.dark ? "sun" : "moon"
+                        tip: Theme.dark ? qsTr("Light theme") : qsTr("Dark theme")
+                        onClicked: Theme.dark = !Theme.dark
+                    }
+                    Item { Layout.fillWidth: true }
+                    IconButton {
+                        objectName: "homeAboutButton"
+                        iconName: "info"
+                        tip: qsTr("About TechieVideoEditor")
+                        onClicked: home.aboutRequested()
+                    }
                 }
             }
 

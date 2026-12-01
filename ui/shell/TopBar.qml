@@ -17,6 +17,7 @@ Rectangle {
     signal workspaceChosen(string id)
     signal saveWorkspaceRequested()
     signal projectSettingsRequested()
+    signal aboutRequested()
 
     implicitHeight: Theme.size.topBar
     color: Theme.color.surface
@@ -145,6 +146,12 @@ Rectangle {
             iconName: Theme.dark ? "sun" : "moon"
             tip: Theme.dark ? qsTr("Light theme") : qsTr("Dark theme")
             onClicked: Theme.dark = !Theme.dark
+        }
+        IconButton {
+            objectName: "aboutButton"
+            iconName: "info"
+            tip: qsTr("About TechieVideoEditor")
+            onClicked: bar.aboutRequested()
         }
         IconButton {
             id: queueButton
