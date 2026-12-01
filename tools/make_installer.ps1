@@ -56,7 +56,7 @@ $OutDir   = Join-Path $Root "build\installer"
 
 if (-not $SkipBuild) {
     Write-Step "Configuring & building (windows-release)"
-    if (-not (Test-Path (Join-Path $BuildDir "CMakeCache.txt"))) {
+    if (-not (Test-Path (Join-Path $BuildDir "build.ninja"))) {
         cmake --preset windows-release -DCMAKE_PREFIX_PATH="$QtDir"
         if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
     }

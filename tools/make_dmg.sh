@@ -50,7 +50,7 @@ qml="$qt/share/qt/qml"           # Homebrew's layout
 [ -n "$notary" ] && [ -z "$identity" ] && fail "notarizing needs TVE_SIGN_IDENTITY too"
 
 step "Building (macos-dist: Apple Silicon, macOS 14.4 and later)"
-if [ ! -f "$build/CMakeCache.txt" ]; then
+if [ ! -f "$build/build.ninja" ]; then
   cmake --preset macos-dist -DCMAKE_PREFIX_PATH="$qt"
 fi
 cmake --build --preset macos-dist

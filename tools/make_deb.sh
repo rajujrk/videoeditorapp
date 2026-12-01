@@ -24,7 +24,7 @@ pkg="$out/techievideoeditor_${version}_${arch}"
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   step "Configuring & building (linux-release)"
-  if [ ! -f "$build/CMakeCache.txt" ]; then
+  if [ ! -f "$build/build.ninja" ]; then
     cmake_args=(--preset linux-release)
     [ -n "${QT_PREFIX:-}" ] && cmake_args+=(-DCMAKE_PREFIX_PATH="$QT_PREFIX")
     cmake "${cmake_args[@]}"
