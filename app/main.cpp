@@ -237,6 +237,7 @@ int main(int argc, char* argv[])
         appInfo.insert(QStringLiteral("buildType"), QStringLiteral("Debug"));
 #endif
         appInfo.insert(QStringLiteral("language"), QStringLiteral("C++20"));
+        appInfo.insert(QStringLiteral("donateUrl"), QStringLiteral("https://buy.stripe.com/9B67sK10hgWN7037qp5kk00"));
         engine.rootContext()->setContextProperty(QStringLiteral("tveAppInfo"), appInfo);
     }
     engine.addImageProvider(QString::fromLatin1(ThumbnailProvider::kId), new ThumbnailProvider);

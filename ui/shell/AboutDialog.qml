@@ -28,7 +28,8 @@ Popup {
         graphicsApi: "Qt RHI",
         platform: Qt.platform.os,
         buildType: "Release",
-        language: "C++20"
+        language: "C++20",
+        donateUrl: "https://buy.stripe.com/9B67sK10hgWN7037qp5kk00"
     })
 
     background: Rectangle {
@@ -214,9 +215,18 @@ Popup {
             }
 
             TextButton {
+                objectName: "aboutDonateButton"
+                text: qsTr("Donate")
+                iconName: "heart"
+                variant: "primary"
+                tip: qsTr("Support TechieVideoEditor via Stripe (opens in browser)")
+                onClicked: Qt.openUrlExternally(dialog.info.donateUrl || "https://buy.stripe.com/9B67sK10hgWN7037qp5kk00")
+            }
+
+            TextButton {
                 objectName: "aboutCloseButton"
                 text: qsTr("Close")
-                variant: "primary"
+                variant: "secondary"
                 onClicked: dialog.close()
             }
         }

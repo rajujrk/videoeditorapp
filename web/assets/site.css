@@ -419,6 +419,16 @@ pre {
 
 /* ---------- Download page ---------- */
 
+.nav a.nav-donate {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  background: var(--raised);
+  font-weight: 600;
+}
+.nav a.nav-donate .icon { width: 14px; height: 14px; color: var(--playhead); }
+.nav a.nav-donate:hover { background: var(--hover); color: var(--text); }
+
 .nav a.nav-cta {
   color: var(--on-accent);
   background: var(--accent);
@@ -533,6 +543,33 @@ pre {
   font-size: 12.5px; padding: 1px 6px; border-radius: 4px;
   background: var(--sunken); border: 1px solid var(--border); color: var(--text);
 }
+
+.btn-donate {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  font: 600 15px/1 var(--font); text-decoration: none;
+  padding: 13px 20px; border-radius: var(--radius); cursor: pointer;
+  background: var(--raised); color: var(--text);
+  border: 1px solid var(--border-strong);
+  transition: background 160ms var(--ease-out), border-color 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.btn-donate .icon:first-child { color: var(--playhead); }
+.btn-donate .ext-mark { width: 14px; height: 14px; color: var(--text-2); }
+.btn-donate:hover { background: var(--hover); border-color: var(--accent); text-decoration: none; transform: translateY(-1px); }
+
+.dl-donate-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 28px;
+  padding: 20px 24px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-l);
+}
+.dl-donate-copy { display: grid; gap: 4px; max-width: 64ch; }
+.dl-donate-copy h2 { font-size: 18px; display: flex; align-items: center; gap: 8px; }
+.dl-donate-copy h2 .icon { color: var(--playhead); width: 18px; height: 18px; }
+.dl-donate-copy p { color: var(--text-2); font-size: 14.5px; }
+.dl-donate-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .dl-trust { padding: 12px 0 72px; }
 

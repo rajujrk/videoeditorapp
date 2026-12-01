@@ -31,5 +31,7 @@ window.TVE_ICONS = {
 "windows": "<path d=\"M3 5.5l7.8-1.1v7.2H3V5.5zm8.8-1.2L21 3v8.6h-9.2V4.3zM3 12.4h7.8v7.2L3 18.5v-6.1zm8.8 0H21V21l-9.2-1.3v-7.3z\" fill=\"currentColor\" stroke=\"none\"/>",
 "linux": "<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M6 20c0-3.8 2.7-6.5 6-6.5s6 2.7 6 6.5\"/><circle cx=\"10.6\" cy=\"7.4\" r=\".6\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"13.4\" cy=\"7.4\" r=\".6\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M10.5 9.6c.5.4 2.5.4 3 0\"/>",
 "check": "<path d=\"M5 12.5l4.5 4.5L19 7.5\"/>",
-"shield": "<path d=\"M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6l7-3z\"/>"
+"shield": "<path d=\"M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6l7-3z\"/>",
+"heart": "<path d=\"M20.4 4.6a5.5 5.5 0 0 0-7.8 0L12 5.2l-.6-.6a5.5 5.5 0 0 0-7.8 7.8l.6.6L12 21l7.8-7.8.6-.6a5.5 5.5 0 0 0 0-7.8z\"/>",
+"external": "<path d=\"M14 4h6v6\"/><path d=\"M10 14L20 4\"/><path d=\"M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5\"/>"
 };
