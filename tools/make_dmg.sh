@@ -49,9 +49,12 @@ qml="$qt/share/qt/qml"           # Homebrew's layout
 [ -x "$macdeployqt" ] || fail "no macdeployqt in $qt/bin"
 [ -n "$notary" ] && [ -z "$identity" ] && fail "notarizing needs TVE_SIGN_IDENTITY too"
 
+ninja_bin="$(command -v ninja)" || fail "Ninja is needed (brew install ninja)"
+
 step "Building (macos-dist: Apple Silicon, macOS 14.4 and later)"
 if [ ! -f "$build/build.ninja" ]; then
-  cmake --preset macos-dist -DCMAKE_PREFIX_PATH="$qt"
+  rm -rf "$build"
+  cmake --preset macos-dist -DCMAKE_PREFIX_PATH="$qt" -DCMAKE_MAKE_PROGRAM="$ninja_bin"
 fi
 cmake --build --preset macos-dist
 built="$build/app/$name.app"
@@ -120,18 +123,30 @@ installed="$root/build/vcpkg_installed_dist/arm64-osx-dist/share"
 for dir in "$installed"/*/; do
   package="$(basename "$dir")"
   case "$package" in vcpkg-*|pkgconf|catch2) continue ;; esac
-  [ -f "$dir/copyright" ] && cp "$dir/copyright" "$licences/libraries/$package.txt"
+  if [ -f "$dir/copyright" ]; then
+    cp "$dir/copyright" "$licences/libraries/$package.txt"
+  fi
 done
 # The libraries macdeployqt copied in from Homebrew (Qt's own dependencies), by the licence
 # files their Homebrew formula keeps.
+brew_prefix="$(brew --prefix)"
 for lib in "$app/Contents/Frameworks/"*.dylib; do
   [ -e "$lib" ] || continue
-  formula="$(brew list --formula 2>/dev/null | while read -r f; do
-    [ -e "$(brew --prefix "$f")/lib/$(basename "$lib")" ] && { echo "$f"; break; }; done)"
+  base="$(basename "$lib")"
+  formula=""
+  for opt_dir in "$brew_prefix/opt/"*; do
+    if [ -e "$opt_dir/lib/$base" ]; then
+      formula="$(basename "$opt_dir")"
+      break
+    fi
+  done
   [ -n "$formula" ] || continue
-  cellar="$(brew --cellar "$formula")"
+  cellar="$(brew --cellar "$formula" 2>/dev/null || true)"
+  [ -n "$cellar" ] || continue
   for licence in "$cellar"/*/{LICENSE,LICENCE,COPYING,NOTICE,COPYRIGHT}*; do
-    [ -f "$licence" ] && cp "$licence" "$licences/libraries/$formula-$(basename "$licence").txt"
+    if [ -f "$licence" ]; then
+      cp "$licence" "$licences/libraries/$formula-$(basename "$licence").txt"
+    fi
   done
 done
 qt_version="$("$qt/bin/qtpaths" --qt-version 2>/dev/null || echo 6)"
@@ -168,7 +183,9 @@ for file in "${machos[@]}"; do
   esac
 done
 for framework in "$app/Contents/Frameworks/"*.framework; do
-  [ -d "$framework" ] && "${sign[@]}" "$framework"
+  if [ -d "$framework" ]; then
+    "${sign[@]}" "$framework"
+  fi
 done
 "${sign[@]}" --entitlements "$root/app/$name.entitlements" "$app/Contents/MacOS/tve-pluginscan"
 "${sign[@]}" --entitlements "$root/app/$name.entitlements" "$app"

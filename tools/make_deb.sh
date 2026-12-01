@@ -48,6 +48,7 @@ mkdir -p \
 
 install -m 755 "$bin" "$pkg/opt/techievideoeditor/TechieVideoEditor"
 [ -x "$scan" ] && install -m 755 "$scan" "$pkg/opt/techievideoeditor/tve-pluginscan"
+[ -f "$build/app/libonnxruntime.so.1" ] && install -m 755 "$build/app/libonnxruntime.so.1" "$pkg/opt/techievideoeditor/libonnxruntime.so.1"
 ln -s /opt/techievideoeditor/TechieVideoEditor "$pkg/usr/bin/techievideoeditor"
 
 if [ -f "$root/app/AppIcon.png" ]; then

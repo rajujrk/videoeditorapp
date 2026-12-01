@@ -1,0 +1,8 @@
+{
+  "name": "onnxruntime",
+  "version-semver": "1.31.0",
+  "port-version": 100,
+  "description": "ONNX Runtime: cross-platform ML inferencing accelerator (TVE overlay using official Microsoft.ML.OnnxRuntime NuGet package)",
+  "homepage": "https://onnxruntime.ai",
+  "license": "MIT"
+}

@@ -19,6 +19,11 @@ qt_add_qml_module(TechieVideoEditor
         TechieVideoEditor.Shell
 )
 
+if(NOT TARGET onnxruntime::onnxruntime)
+    find_package(onnxruntime CONFIG REQUIRED)
+endif()
+get_target_property(_tve_ort_type onnxruntime::onnxruntime TYPE)
+
 if(APPLE)
     set_target_properties(TechieVideoEditor PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
@@ -26,7 +31,39 @@ if(APPLE)
         MACOSX_BUNDLE_BUNDLE_NAME "TechieVideoEditor"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        INSTALL_RPATH "@executable_path/../Frameworks"
     )
+    if(_tve_ort_type STREQUAL "SHARED_LIBRARY")
+        set_property(TARGET TechieVideoEditor APPEND PROPERTY
+            BUILD_RPATH "$<TARGET_FILE_DIR:onnxruntime::onnxruntime>" "@executable_path/../Frameworks")
+        add_custom_command(TARGET TechieVideoEditor POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TechieVideoEditor>/Frameworks"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:onnxruntime::onnxruntime>"
+                "$<TARGET_BUNDLE_CONTENT_DIR:TechieVideoEditor>/Frameworks/libonnxruntime.1.dylib"
+            COMMENT "Embedding libonnxruntime.1.dylib in app bundle")
+    endif()
+elseif(WIN32)
+    if(_tve_ort_type STREQUAL "SHARED_LIBRARY")
+        add_custom_command(TARGET TechieVideoEditor POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:onnxruntime::onnxruntime>"
+                "$<TARGET_FILE_DIR:TechieVideoEditor>/$<TARGET_FILE_NAME:onnxruntime::onnxruntime>"
+            COMMENT "Copying onnxruntime.dll beside the app")
+    endif()
+else()
+    set_target_properties(TechieVideoEditor PROPERTIES
+        INSTALL_RPATH "$ORIGIN;$ORIGIN/lib"
+    )
+    if(_tve_ort_type STREQUAL "SHARED_LIBRARY")
+        set_property(TARGET TechieVideoEditor APPEND PROPERTY
+            BUILD_RPATH "$ORIGIN" "$<TARGET_FILE_DIR:onnxruntime::onnxruntime>")
+        add_custom_command(TARGET TechieVideoEditor POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:onnxruntime::onnxruntime>"
+                "$<TARGET_FILE_DIR:TechieVideoEditor>/libonnxruntime.so.1"
+            COMMENT "Copying libonnxruntime.so.1 beside the app")
+    endif()
 endif()
 
 target_compile_definitions(TechieVideoEditor PRIVATE TVE_VERSION="${PROJECT_VERSION}")
