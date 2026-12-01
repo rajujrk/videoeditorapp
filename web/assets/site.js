@@ -46,7 +46,7 @@
     }).join("") + "</span>";
   }
   function badgeHtml(f) {
-    if (f.privacy === "mac") return '<span class="badge"><i></i>On this Mac</span>';
+    if (f.privacy === "mac") return '<span class="badge"><i></i>On this device</span>';
     if (f.privacy === "key") return '<span class="badge key"><i></i>Your own key</span>';
     return "";
   }
@@ -256,7 +256,7 @@
         '<aside class="aside-box">' +
         (f.keys ? '<div class="box"><h3>Keys</h3><div class="keys">' + f.keys.map(function (k) { return "<kbd>" + esc(k) + "</kbd>"; }).join("") + "</div></div>" : "") +
         (f.note ? '<div class="box"><h3>Good to know</h3><p>' + esc(f.note) + "</p></div>" : "") +
-        (f.privacy === "mac" ? '<div class="box"><h3>Privacy</h3><p>Runs on your Mac. Nothing is uploaded.</p></div>' : "") +
+        (f.privacy === "mac" ? '<div class="box"><h3>Privacy</h3><p>Runs on your device. Nothing is uploaded.</p></div>' : "") +
         (f.privacy === "key" ? '<div class="box"><h3>Privacy and cost</h3><p>Uses your own key, added in AI settings. What you send goes to that provider and is billed to your account.</p></div>' : "") +
         '<div class="box"><h3>Topic</h3><p><a href="features.html#' + c.id + '">' + esc(c.name) + "</a> · " + (i + 1) + " of " + siblings.length + "</p></div>" +
         "</aside></div>" +
@@ -307,8 +307,62 @@
     pre.appendChild(b);
   });
 
+  // ---------- download ----------
+  function renderDownload() {
+    var ua = (navigator.userAgent || "").toLowerCase();
+    var plat = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").toLowerCase();
+    var os = "mac";
+    if (plat.indexOf("win") >= 0 || ua.indexOf("windows") >= 0) os = "windows";
+    else if (plat.indexOf("linux") >= 0 || ua.indexOf("linux") >= 0) os = "linux";
+    else if (plat.indexOf("mac") >= 0 || ua.indexOf("mac") >= 0) os = "mac";
+
+    var map = {
+      mac: {
+        label: "Download for macOS",
+        href: "releases/mac/TechieVideoEditor.dmg",
+        meta: "macOS 13 or later · Apple Silicon · TechieVideoEditor.dmg"
+      },
+      windows: {
+        label: "Download for Windows",
+        href: "releases/windows/TechieVideoEditor-Setup.exe",
+        meta: "Windows 10 / 11 (64-bit) · Direct3D 11 · TechieVideoEditor-Setup.exe"
+      },
+      linux: {
+        label: "Download for Linux",
+        href: "releases/linux/TechieVideoEditor.AppImage",
+        meta: "Ubuntu, Fedora, Debian & more · AppImage & .deb available below"
+      }
+    };
+    var info = map[os];
+    var cta = $("#dl-primary-cta");
+    var ctaText = $("#dl-primary-label");
+    var meta = $("#dl-primary-meta");
+    if (cta && info) {
+      cta.href = info.href;
+      cta.setAttribute("download", "");
+      if (ctaText) ctaText.textContent = info.label;
+      if (meta) meta.textContent = info.meta;
+    }
+    $$(".dl-card[data-os]").forEach(function (card) {
+      var isRec = card.getAttribute("data-os") === os;
+      card.classList.toggle("is-recommended", isRec);
+      var btn = $(".dl-card-main-btn", card);
+      if (btn) {
+        btn.classList.toggle("btn-primary", isRec);
+        btn.classList.toggle("btn-secondary", !isRec);
+      }
+    });
+    var preview = $("#dl-preview-img");
+    function paintPreview() {
+      if (preview) preview.src = "images/map-editor-" + theme() + ".webp";
+    }
+    paintPreview();
+    document.addEventListener("themechange", paintPreview);
+  }
+
   if (page === "map") renderMap();
   else if (page === "all") renderAll();
   else if (page === "feature") renderFeature();
   else if (page === "shortcuts") renderShortcuts();
+  else if (page === "download") renderDownload();
 })();

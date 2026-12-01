@@ -2,14 +2,14 @@
 version: 1
 slug: "web-index-html"
 primary_target: "web/index.html"
-related_targets: ["web/features.html","web/feature.html","web/shortcuts.html","web/start.html"]
+related_targets: ["web/download.html","web/features.html","web/feature.html","web/shortcuts.html","web/start.html"]
 ---
 
-# Surface: TVE feature guide (web/)
+# Surface: TVE product site & feature guide (web/)
 
-Scope: static guide in `web/` (index map, all features, feature pages, shortcuts, getting started). Mode: Read.
-Audience: people the author shares TVE with, app open beside the guide. Job: find a feature, learn where it lives and the steps.
-Content: every feature in README.md, with the app's own dark/light screenshots. Constraints: plain HTML/CSS/JS, works from file:// and a GitHub Pages sub-path, English only, nothing the README does not say.
+Scope: static product site and guide in `web/` (index map, customer download page, all features, feature pages, shortcuts, getting started). Mode: Read / Download.
+Audience: end customers downloading and using TVE on macOS, Windows, and Linux. Job: download the latest installer (`releases/mac`, `releases/windows`, `releases/linux`), find a feature, learn where it lives and the steps.
+Content: latest platform downloads plus every feature, with the app's own dark/light screenshots. Constraints: plain HTML/CSS/JS, works from file:// and any static web host, no GitHub URLs or source-build instructions, English only.
 
 ## Direction contract
 
