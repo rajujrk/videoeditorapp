@@ -281,11 +281,40 @@ struct MediaWriter::Impl {
                                                                                         : AVCOL_TRC_ARIB_STD_B67;
         const AVColorSpace matrix = hdr ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
         switch (s.codec) {
-        case VideoCodec::H264: codec = avcodec_find_encoder_by_name("h264_videotoolbox"); break;
-        case VideoCodec::Hevc: codec = avcodec_find_encoder_by_name("hevc_videotoolbox"); break;
+        case VideoCodec::H264:
+#ifdef __APPLE__
+            codec = avcodec_find_encoder_by_name("h264_videotoolbox");
+#else
+            for (const char* name : {"h264_nvenc", "h264_qsv", "h264_amf", "h264_mf", "h264_vaapi", "libopenh264"}) {
+                if ((codec = avcodec_find_encoder_by_name(name)))
+                    break;
+            }
+            if (!codec)
+                codec = avcodec_find_encoder(AV_CODEC_ID_H264);
+#endif
+            break;
+        case VideoCodec::Hevc:
+#ifdef __APPLE__
+            codec = avcodec_find_encoder_by_name("hevc_videotoolbox");
+#else
+            for (const char* name : {"hevc_nvenc", "hevc_qsv", "hevc_amf", "hevc_mf", "hevc_vaapi"}) {
+                if ((codec = avcodec_find_encoder_by_name(name)))
+                    break;
+            }
+            if (!codec)
+                codec = avcodec_find_encoder(AV_CODEC_ID_HEVC);
+#endif
+            break;
         case VideoCodec::ProRes:
+#ifdef __APPLE__
             codec = avcodec_find_encoder_by_name("prores_videotoolbox");
             pixels = AV_PIX_FMT_BGRA;
+#else
+            codec = avcodec_find_encoder_by_name("prores_ks");
+            pixels = s.proRes == ProResProfile::P4444 && s.alpha ? AV_PIX_FMT_YUVA444P10LE
+                   : s.proRes == ProResProfile::P4444            ? AV_PIX_FMT_YUV444P10LE
+                                                                 : AV_PIX_FMT_YUV422P10LE;
+#endif
             break;
         case VideoCodec::Gif:
             codec = avcodec_find_encoder(AV_CODEC_ID_GIF);

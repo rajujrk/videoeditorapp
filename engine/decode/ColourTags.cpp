@@ -23,10 +23,11 @@ ColourSpace colourFromTags(int primaries, int transfer)
     return colour;
 }
 
-void tagBuffer(CVPixelBufferRef buffer, ColourSpace colour)
+void tagBuffer(PixelBufferRef buffer, ColourSpace colour)
 {
     if (!buffer)
         return;
+#ifdef __APPLE__
     const CFStringRef primaries = colour.primaries == Primaries::Rec2020     ? kCVImageBufferColorPrimaries_ITU_R_2020
                                 : colour.primaries == Primaries::DisplayP3 ? kCVImageBufferColorPrimaries_P3_D65
                                                                            : kCVImageBufferColorPrimaries_ITU_R_709_2;
@@ -36,13 +37,19 @@ void tagBuffer(CVPixelBufferRef buffer, ColourSpace colour)
                                                                      : kCVImageBufferTransferFunction_ITU_R_709_2;
     CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, primaries, kCVAttachmentMode_ShouldPropagate);
     CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, transfer, kCVAttachmentMode_ShouldPropagate);
+#else
+    buffer->colour = colour;
+    if (colour.primaries == Primaries::Rec2020)
+        buffer->bt2020 = true;
+#endif
 }
 
-ColourSpace bufferColour(CVPixelBufferRef buffer)
+ColourSpace bufferColour(PixelBufferRef buffer)
 {
     ColourSpace colour;
     if (!buffer)
         return colour;
+#ifdef __APPLE__
     if (CFTypeRef primaries = CVBufferCopyAttachment(buffer, kCVImageBufferColorPrimariesKey, nullptr)) {
         if (CFEqual(primaries, kCVImageBufferColorPrimaries_ITU_R_2020))
             colour.primaries = Primaries::Rec2020;
@@ -60,6 +67,9 @@ ColourSpace bufferColour(CVPixelBufferRef buffer)
         CFRelease(transfer);
     }
     return colour;
+#else
+    return buffer->colour;
+#endif
 }
 
 } // namespace tve

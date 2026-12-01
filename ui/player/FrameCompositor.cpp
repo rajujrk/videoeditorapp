@@ -24,7 +24,10 @@
 #include <rhi/qrhi.h>
 #include <rhi/qrhi_platform.h>
 
+#ifdef __APPLE__
+#import <CoreVideo/CVMetalTextureCache.h>
 #import <Metal/Metal.h>
+#endif
 
 #include <set>
 
@@ -46,10 +49,13 @@ struct PlaneFormats {
     bool rgba = false; // one BGRA plane: colour and transparency, no conversion
     QRhiTexture::Format luma = QRhiTexture::R8;
     QRhiTexture::Format chroma = QRhiTexture::RG8;
+#ifdef __APPLE__
     MTLPixelFormat metalLuma = MTLPixelFormatR8Unorm;
     MTLPixelFormat metalChroma = MTLPixelFormatRG8Unorm;
+#endif
 };
 
+#ifdef __APPLE__
 PlaneFormats planeFormats(OSType pixelFormat)
 {
     switch (pixelFormat) {
@@ -88,12 +94,31 @@ PlaneFormats planeFormats(OSType pixelFormat)
         return {};
     }
 }
+#else
+PlaneFormats planeFormats(tve::PixelFormat format)
+{
+    switch (format) {
+    case tve::PixelFormat::BGRA:
+        return {.supported = true, .rgba = true, .luma = QRhiTexture::BGRA8, .chroma = QRhiTexture::BGRA8};
+    case tve::PixelFormat::NV12:
+        return {.supported = true};
+    case tve::PixelFormat::NV12Full:
+        return {.supported = true, .fullRange = true};
+    case tve::PixelFormat::P010:
+        return {.supported = true, .luma = QRhiTexture::R16, .chroma = QRhiTexture::RG16};
+    case tve::PixelFormat::P010Full:
+        return {.supported = true, .fullRange = true, .luma = QRhiTexture::R16, .chroma = QRhiTexture::RG16};
+    }
+    return {};
+}
+#endif
 
 // Maps normalized (Y, Cb, Cr, 1) samples to RGB, folding the range expansion in.
-QMatrix4x4 yuvToRgbMatrix(CVPixelBufferRef buffer, bool fullRange)
+QMatrix4x4 yuvToRgbMatrix(tve::PixelBufferRef buffer, bool fullRange)
 {
     double kr = 0.2126;
     double kb = 0.0722; // BT.709 unless the buffer says otherwise
+#ifdef __APPLE__
     if (CFTypeRef matrix = CVBufferCopyAttachment(buffer, kCVImageBufferYCbCrMatrixKey, nullptr)) {
         if (CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_601_4)) {
             kr = 0.299;
@@ -104,6 +129,15 @@ QMatrix4x4 yuvToRgbMatrix(CVPixelBufferRef buffer, bool fullRange)
         }
         CFRelease(matrix);
     }
+#else
+    if (buffer && buffer->bt2020) {
+        kr = 0.2627;
+        kb = 0.0593;
+    } else if (buffer && buffer->height <= 576) {
+        kr = 0.299;
+        kb = 0.114;
+    }
+#endif
     const double kg = 1.0 - kr - kb;
 
     const double ys = fullRange ? 1.0 : 255.0 / 219.0;
@@ -132,17 +166,23 @@ tve::EffectInstance toInstance(const tve::ClipEffect& effect)
 
 FrameCompositor::FrameCompositor(QRhi* rhi) : m_rhi(rhi)
 {
+    if (!m_rhi)
+        return;
+#ifdef __APPLE__
     if (m_rhi->backend() != QRhi::Metal) {
         qWarning("FrameCompositor: zero-copy video needs the Metal backend, got %s", m_rhi->backendName());
         return;
     }
     auto* handles = static_cast<const QRhiMetalNativeHandles*>(m_rhi->nativeHandles());
+    CVMetalTextureCacheRef cache = nullptr;
     if (CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, (id<MTLDevice>)(void*)handles->dev, nullptr,
-                                  &m_textureCache) != kCVReturnSuccess) {
+                                  &cache) != kCVReturnSuccess) {
         qWarning("FrameCompositor: cannot create CVMetalTextureCache");
         m_textureCache = nullptr;
         return;
     }
+    m_textureCache = cache;
+#endif
     m_videoVert = loadShader(QStringLiteral(":/shaders/video.vert.qsb"));
     m_videoFrag = loadShader(QStringLiteral(":/shaders/video.frag.qsb"));
     m_sampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
@@ -159,8 +199,10 @@ FrameCompositor::FrameCompositor(QRhi* rhi) : m_rhi(rhi)
 
 FrameCompositor::~FrameCompositor()
 {
+#ifdef __APPLE__
     if (m_textureCache)
         CFRelease(m_textureCache);
+#endif
 }
 
 void FrameCompositor::reset()
@@ -179,8 +221,10 @@ void FrameCompositor::reset()
 
 void FrameCompositor::flushTextureCache()
 {
+#ifdef __APPLE__
     if (m_textureCache)
-        CVMetalTextureCacheFlush(m_textureCache, 0);
+        CVMetalTextureCacheFlush(static_cast<CVMetalTextureCacheRef>(m_textureCache), 0);
+#endif
 }
 
 FrameCompositor::LayerSlot& FrameCompositor::slot(std::size_t index)
@@ -209,9 +253,12 @@ FrameCompositor::LayerSlot& FrameCompositor::slot(std::size_t index)
     return m_slots[index];
 }
 
-QRhiTexture* FrameCompositor::convertLayer(QRhiCommandBuffer* cb, LayerSlot& slot, CVPixelBufferRef buffer,
-                                           std::vector<CVMetalTextureRef>& retained)
+QRhiTexture* FrameCompositor::convertLayer(QRhiCommandBuffer* cb, LayerSlot& slot, tve::PixelBufferRef buffer,
+                                           std::vector<RetainedGpuTexture>& retained)
 {
+    if (!buffer)
+        return nullptr;
+#ifdef __APPLE__
     const PlaneFormats formats = planeFormats(CVPixelBufferGetPixelFormatType(buffer));
     if (!formats.supported)
         return nullptr;
@@ -223,10 +270,11 @@ QRhiTexture* FrameCompositor::convertLayer(QRhiCommandBuffer* cb, LayerSlot& slo
     const size_t chromaHeight = formats.rgba ? lumaHeight : CVPixelBufferGetHeightOfPlane(buffer, 1);
     CVMetalTextureRef luma = nullptr;
     CVMetalTextureRef chroma = nullptr;
-    if (CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, m_textureCache, buffer, nullptr,
+    auto cache = static_cast<CVMetalTextureCacheRef>(m_textureCache);
+    if (CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, buffer, nullptr,
                                                   formats.metalLuma, lumaWidth, lumaHeight, 0, &luma)
             != kCVReturnSuccess
-        || CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, m_textureCache, buffer, nullptr,
+        || CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, buffer, nullptr,
                                                      formats.metalChroma, chromaWidth, chromaHeight,
                                                      formats.rgba ? 0 : 1, &chroma)
             != kCVReturnSuccess) {
@@ -245,6 +293,27 @@ QRhiTexture* FrameCompositor::convertLayer(QRhiCommandBuffer* cb, LayerSlot& slo
     slot.chroma->createFrom({quint64(quintptr((void*)CVMetalTextureGetTexture(chroma))), 0});
 
     const QSize size(int(CVPixelBufferGetWidth(buffer)), int(CVPixelBufferGetHeight(buffer)));
+#else
+    (void)retained;
+    const PlaneFormats formats = planeFormats(buffer->format);
+    if (!formats.supported)
+        return nullptr;
+    const QSize size(buffer->width, buffer->height);
+    const QSize lumaSize(buffer->width, buffer->height);
+    const QSize chromaSize = formats.rgba ? QSize(1, 1) : QSize(buffer->chromaWidth, buffer->chromaHeight);
+    if (slot.luma->format() != formats.luma || slot.luma->pixelSize() != lumaSize) {
+        slot.luma->setFormat(formats.luma);
+        slot.luma->setPixelSize(lumaSize);
+        if (!slot.luma->create())
+            return nullptr;
+    }
+    if (slot.chroma->format() != formats.chroma || slot.chroma->pixelSize() != chromaSize) {
+        slot.chroma->setFormat(formats.chroma);
+        slot.chroma->setPixelSize(chromaSize);
+        if (!slot.chroma->create())
+            return nullptr;
+    }
+#endif
     if (!slot.rgb || slot.rgb->pixelSize() != size) {
         const QRhiTexture::Format format =
             m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F) ? QRhiTexture::RGBA16F : QRhiTexture::RGBA8;
@@ -276,6 +345,18 @@ QRhiTexture* FrameCompositor::convertLayer(QRhiCommandBuffer* cb, LayerSlot& slo
     const QMatrix4x4 matrix = yuvToRgbMatrix(buffer, formats.fullRange);
     const float fullFrame[4] = {1.0f, 1.0f, m_rhi->isYUpInNDC() ? 1.0f : 0.0f, formats.rgba ? 1.0f : 0.0f};
     QRhiResourceUpdateBatch* updates = m_rhi->nextResourceUpdateBatch();
+#ifndef __APPLE__
+    {
+        QRhiTextureSubresourceUploadDescription lumaDesc(buffer->plane0.data(), quint32(buffer->plane0.size()));
+        lumaDesc.setDataStride(quint32(buffer->stride0));
+        updates->uploadTexture(slot.luma.get(), QRhiTextureUploadDescription({0, 0, lumaDesc}));
+        if (!formats.rgba && !buffer->plane1.empty()) {
+            QRhiTextureSubresourceUploadDescription chromaDesc(buffer->plane1.data(), quint32(buffer->plane1.size()));
+            chromaDesc.setDataStride(quint32(buffer->stride1));
+            updates->uploadTexture(slot.chroma.get(), QRhiTextureUploadDescription({0, 0, chromaDesc}));
+        }
+    }
+#endif
     updates->updateDynamicBuffer(slot.uniforms.get(), 0, 64, matrix.constData());
     updates->updateDynamicBuffer(slot.uniforms.get(), 64, 16, fullFrame);
     cb->beginPass(slot.target.get(), QColor(Qt::black), {1.0f, 0}, updates);
@@ -433,9 +514,15 @@ QRhiTexture* FrameCompositor::beautyMask(QRhiCommandBuffer* cb, tve::Id clipId, 
     if (!mask.faces)
         return nullptr;
     // A quarter of the picture's width at most (the edges are soft anyway), 640 at most.
-    const int width = int(std::clamp<std::size_t>(CVPixelBufferGetWidth(frame.pixelBuffer()) / 4, 64, 640));
-    const int height = std::max(1, int(std::lround(double(width) * double(CVPixelBufferGetHeight(frame.pixelBuffer()))
-                                                   / double(std::max<std::size_t>(1, CVPixelBufferGetWidth(frame.pixelBuffer()))))));
+#ifdef __APPLE__
+    const std::size_t bufW = CVPixelBufferGetWidth(frame.pixelBuffer());
+    const std::size_t bufH = CVPixelBufferGetHeight(frame.pixelBuffer());
+#else
+    const std::size_t bufW = std::size_t(frame.pixelBuffer()->width);
+    const std::size_t bufH = std::size_t(frame.pixelBuffer()->height);
+#endif
+    const int width = int(std::clamp<std::size_t>(bufW / 4, 64, 640));
+    const int height = std::max(1, int(std::lround(double(width) * double(bufH) / double(std::max<std::size_t>(1, bufW)))));
     const tve::BeautyMask drawn = tve::beautyMask(faces, width, height);
     const QSize size(drawn.width, drawn.height);
     if (!mask.texture || mask.texture->pixelSize() != size) {
@@ -523,7 +610,7 @@ QRhiTexture* FrameCompositor::denoised(QRhiCommandBuffer* cb, tve::Id clipId, QR
 }
 
 QRhiTexture* FrameCompositor::render(QRhiCommandBuffer* cb, tve::CompositeFrame& frame, QSize canvas, float seconds,
-                                     PreviewOverrides* overrides, std::vector<CVMetalTextureRef>& retained)
+                                     PreviewOverrides* overrides, std::vector<RetainedGpuTexture>& retained)
 {
     if (!isValid())
         return nullptr;

@@ -147,7 +147,10 @@ std::optional<QShader> compile(const Spec& spec, QString* error)
     }
     QShaderBaker baker;
     baker.setSourceString(wrap(spec).toUtf8(), QShader::FragmentStage);
-    baker.setGeneratedShaders({{QShader::SpirvShader, QShaderVersion(100)}, {QShader::MslShader, QShaderVersion(12)}});
+    baker.setGeneratedShaders({{QShader::SpirvShader, QShaderVersion(100)},
+                               {QShader::MslShader, QShaderVersion(12)},
+                               {QShader::HlslShader, QShaderVersion(50)},
+                               {QShader::GlslShader, QShaderVersion(150)}});
     baker.setGeneratedShaderVariants({QShader::StandardShader});
     QShader shader = baker.bake();
     if (!shader.isValid()) {

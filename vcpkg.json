@@ -24,7 +24,10 @@
       "name": "ggml",
       "default-features": false,
       "features": [
-        "metal"
+        {
+          "name": "metal",
+          "platform": "osx"
+        }
       ]
     },
     "whisper-cpp",

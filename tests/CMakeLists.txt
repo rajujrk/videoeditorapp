@@ -70,8 +70,6 @@ add_executable(tve_engine_tests
     engine/test_transcriber.cpp
     engine/test_speech_enhancer.cpp
     engine/test_people_vision.cpp
-    engine/test_content_vision.mm
-    engine/test_depth_vision.mm
     engine/test_motion_analysis.cpp
     engine/test_multicam.cpp
     engine/test_video_processing.cpp
@@ -85,6 +83,12 @@ add_executable(tve_engine_tests
     engine/test_hdr.cpp
     engine/test_360.cpp
 )
+if(APPLE)
+    target_sources(tve_engine_tests PRIVATE
+        engine/test_content_vision.mm
+        engine/test_depth_vision.mm
+    )
+endif()
 target_link_libraries(tve_engine_tests PRIVATE tve::engine tve::ffmpeg Catch2::Catch2WithMain)
 target_compile_definitions(tve_engine_tests PRIVATE TVE_SAMPLES_DIR="${PROJECT_SOURCE_DIR}/samples"
                                                    TVE_EFFECTS_DIR="${PROJECT_SOURCE_DIR}/effects"
@@ -92,7 +96,11 @@ target_compile_definitions(tve_engine_tests PRIVATE TVE_SAMPLES_DIR="${PROJECT_S
                                                    TVE_TEST_OFX_DIR="${CMAKE_CURRENT_BINARY_DIR}/ofx"
                                                    TVE_PLUGIN_SCANNER_PATH="$<TARGET_FILE:tve_pluginscan>")
 # The VST3 tests host the test plug-in and scan it with the real scanner.
-add_dependencies(tve_engine_tests tve_test_vst3 tve_test_ofx tve_pluginscan)
+if(APPLE)
+    add_dependencies(tve_engine_tests tve_test_vst3 tve_test_ofx tve_pluginscan)
+else()
+    add_dependencies(tve_engine_tests tve_test_vst3 tve_pluginscan)
+endif()
 # Tests tagged [apple] work Vision and VideoToolbox hard (GPU, Neural Engine): they share
 # the GPU lock with the UI and golden-frame tests rather than slowing them down.
 catch_discover_tests(tve_engine_tests TEST_SPEC "~[apple]")
@@ -135,7 +143,7 @@ endif()
 
 # The performance budgets (docs §10), measured with the real engine and renderer: each
 # test fails when its budget is missed. On their own, since anything else running skews them.
-if(TARGET tve_player AND TARGET TechieVideoEditor)
+if(APPLE AND TARGET tve_player AND TARGET TechieVideoEditor)
     qt_add_executable(tve_perf_tests perf/test_perf.mm)
     set_target_properties(tve_perf_tests PROPERTIES MACOSX_BUNDLE OFF)
     target_compile_definitions(tve_perf_tests PRIVATE TVE_SAMPLES_DIR="${PROJECT_SOURCE_DIR}/samples"
@@ -156,7 +164,11 @@ if(TARGET tve_shell)
         TVE_TEST_VST3_DIR="${CMAKE_CURRENT_BINARY_DIR}/vst3"
         TVE_TEST_OFX_DIR="${CMAKE_CURRENT_BINARY_DIR}/ofx"
         TVE_PLUGIN_SCANNER_PATH="$<TARGET_FILE:tve_pluginscan>")
-    add_dependencies(tve_qml_tests tve_test_vst3 tve_test_ofx tve_pluginscan)
+    if(APPLE)
+        add_dependencies(tve_qml_tests tve_test_vst3 tve_test_ofx tve_pluginscan)
+    else()
+        add_dependencies(tve_qml_tests tve_test_vst3 tve_pluginscan)
+    endif()
     target_link_libraries(tve_qml_tests PRIVATE Qt6::QuickTest Qt6::QuickControls2 tve_shellplugin)
     target_include_directories(tve_qml_tests PRIVATE $<TARGET_PROPERTY:tve_player,INTERFACE_INCLUDE_DIRECTORIES>)
     add_test(NAME tve_qml_tests COMMAND tve_qml_tests)
@@ -165,24 +177,38 @@ endif()
 
 # A VST3 effect bundle for the plug-in host tests (TVE Test Gain.vst3).
 add_library(tve_test_vst3 MODULE vst3/TestGain.cpp ${TVE_VST3_PLUGIN_ENTRY})
-set_target_properties(tve_test_vst3 PROPERTIES
-    BUNDLE TRUE
-    BUNDLE_EXTENSION vst3
-    OUTPUT_NAME "TVE Test Gain"
-    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/vst3
-    MACOSX_BUNDLE_BUNDLE_NAME "TVE Test Gain"
-    MACOSX_BUNDLE_GUI_IDENTIFIER com.techievideoeditor.tests.vst3gain)
-target_link_libraries(tve_test_vst3 PRIVATE tve_vst3_plugin "-framework CoreFoundation")
-target_compile_options(tve_test_vst3 PRIVATE -w)
+if(APPLE)
+    set_target_properties(tve_test_vst3 PROPERTIES
+        BUNDLE TRUE
+        BUNDLE_EXTENSION vst3
+        OUTPUT_NAME "TVE Test Gain"
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/vst3
+        MACOSX_BUNDLE_BUNDLE_NAME "TVE Test Gain"
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.techievideoeditor.tests.vst3gain)
+    target_link_libraries(tve_test_vst3 PRIVATE tve_vst3_plugin "-framework CoreFoundation")
+    target_compile_options(tve_test_vst3 PRIVATE -w)
+else()
+    set_target_properties(tve_test_vst3 PROPERTIES
+        OUTPUT_NAME "TVE Test Gain"
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/vst3)
+    target_link_libraries(tve_test_vst3 PRIVATE tve_vst3_plugin)
+    if(MSVC)
+        target_compile_options(tve_test_vst3 PRIVATE /w)
+    else()
+        target_compile_options(tve_test_vst3 PRIVATE -w)
+    endif()
+endif()
 
-# An OpenFX image effect bundle for the video plug-in host tests (TVE Test Invert.ofx.bundle).
-add_library(tve_test_ofx MODULE ofx/TestInvert.mm)
-set_target_properties(tve_test_ofx PROPERTIES
-    BUNDLE TRUE
-    BUNDLE_EXTENSION ofx.bundle
-    OUTPUT_NAME "TVE Test Invert"
-    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/ofx
-    MACOSX_BUNDLE_BUNDLE_NAME "TVE Test Invert"
-    MACOSX_BUNDLE_GUI_IDENTIFIER com.techievideoeditor.tests.ofxinvert)
-target_compile_options(tve_test_ofx PRIVATE -fobjc-arc -w)
-target_link_libraries(tve_test_ofx PRIVATE tve_openfx_api "-framework Metal" "-framework Foundation")
+if(APPLE)
+    # An OpenFX image effect bundle for the video plug-in host tests (TVE Test Invert.ofx.bundle).
+    add_library(tve_test_ofx MODULE ofx/TestInvert.mm)
+    set_target_properties(tve_test_ofx PROPERTIES
+        BUNDLE TRUE
+        BUNDLE_EXTENSION ofx.bundle
+        OUTPUT_NAME "TVE Test Invert"
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/ofx
+        MACOSX_BUNDLE_BUNDLE_NAME "TVE Test Invert"
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.techievideoeditor.tests.ofxinvert)
+    target_compile_options(tve_test_ofx PRIVATE -fobjc-arc -w)
+    target_link_libraries(tve_test_ofx PRIVATE tve_openfx_api "-framework Metal" "-framework Foundation")
+endif()

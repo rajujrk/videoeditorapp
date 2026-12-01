@@ -21,7 +21,9 @@
 #include <QTimer>
 #include <QUrlQuery>
 
+#ifdef __APPLE__
 #import <AVFAudio/AVFAudio.h>
+#endif
 
 #include <memory>
 #include <mutex>
@@ -85,6 +87,7 @@ double fileDuration(const QString& path)
 
 // --- System voices ---
 
+#ifdef __APPLE__
 // One utterance written to a WAV: samples as they come, word markers by their sample offset.
 struct SystemSpeech {
     std::mutex mutex;
@@ -260,6 +263,24 @@ private:
     std::shared_ptr<SystemSpeech> m_speech;
     AVSpeechSynthesizer* m_synthesizer = nil;
 };
+#else
+class UnsupportedSpeechTask final : public SpeechTask {
+public:
+    using SpeechTask::SpeechTask;
+    void cancel() override
+    {
+        SpeechResult r;
+        r.cancelled = true;
+        finish(r);
+    }
+    void fail(const QString& message)
+    {
+        SpeechResult r;
+        r.error = message;
+        finish(r);
+    }
+};
+#endif
 
 // --- ElevenLabs ---
 
@@ -384,6 +405,7 @@ private:
 
 QList<VoiceInfo> SystemVoices::voices() const
 {
+#ifdef __APPLE__
     QList<VoiceInfo> list;
     @autoreleasepool {
         for (AVSpeechSynthesisVoice* voice in [AVSpeechSynthesisVoice speechVoices]) {
@@ -401,14 +423,27 @@ QList<VoiceInfo> SystemVoices::voices() const
         return a.language != b.language ? a.language < b.language : a.name < b.name;
     });
     return list;
+#else
+    return {};
+#endif
 }
 
 SpeechTask* SystemVoices::speak(const QString& text, const QString& voiceId, double speed, const QString& basePath, QObject* parent)
 {
+#ifdef __APPLE__
     auto* task = new SystemSpeechTask(text, parent);
     QMetaObject::invokeMethod(task, [task, voiceId, speed, basePath] { if (!task->done()) task->start(voiceId, speed, basePath); },
                               Qt::QueuedConnection);
     return task;
+#else
+    (void)text; (void)voiceId; (void)speed; (void)basePath;
+    auto* task = new UnsupportedSpeechTask(parent);
+    QMetaObject::invokeMethod(task, [task] {
+        if (!task->done())
+            task->fail(QObject::tr("Offline system voices are available on macOS; configure ElevenLabs in AI settings."));
+    }, Qt::QueuedConnection);
+    return task;
+#endif
 }
 
 QString ElevenLabsVoices::baseUrl()

@@ -46,7 +46,8 @@ std::optional<RgbaImage> pictureOf(const DecodedFrame& frame, int height)
 {
     if (height <= 0 || !frame.pixelBuffer())
         return std::nullopt;
-    CVPixelBufferRef buffer = frame.pixelBuffer();
+    PixelBufferRef buffer = frame.pixelBuffer();
+#ifdef __APPLE__
     const OSType format = CVPixelBufferGetPixelFormatType(buffer);
     // Two-plane YUV at 4:2:0, 4:2:2 (ProRes 422) or 4:4:4 (ProRes 4444), 8, 10 or 16 bits.
     const bool tenBit = format == kCVPixelFormatType_422YpCbCr16BiPlanarVideoRange
@@ -75,6 +76,13 @@ std::optional<RgbaImage> pictureOf(const DecodedFrame& frame, int height)
 
     const int sourceW = int(CVPixelBufferGetWidth(buffer));
     const int sourceH = int(CVPixelBufferGetHeight(buffer));
+#else
+    const bool tenBit = buffer->isTenBit();
+    const bool fullRange = buffer->isFullRange();
+    const bool bgra = buffer->isBgra();
+    const int sourceW = buffer->width;
+    const int sourceH = buffer->height;
+#endif
     RgbaImage image;
     image.height = height;
     image.width = std::max(1, int(std::lround(double(height) * sourceW / sourceH)));
@@ -82,9 +90,14 @@ std::optional<RgbaImage> pictureOf(const DecodedFrame& frame, int height)
 
     if (bgra) {
         // Pictures with transparency (straight alpha) keep it.
+#ifdef __APPLE__
         CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
         const auto* base = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddress(buffer));
         const std::size_t stride = CVPixelBufferGetBytesPerRow(buffer);
+#else
+        const auto* base = buffer->plane0.data();
+        const std::size_t stride = buffer->stride0;
+#endif
         for (int y = 0; y < image.height; ++y) {
             const int sy = std::min(sourceH - 1, int((double(y) + 0.5) * sourceH / image.height));
             for (int x = 0; x < image.width; ++x) {
@@ -97,23 +110,30 @@ std::optional<RgbaImage> pictureOf(const DecodedFrame& frame, int height)
                 px[3] = in[3];
             }
         }
+#ifdef __APPLE__
         CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+#endif
         return image;
     }
 
     // BT.709 for HD and up, BT.601 below, unless the buffer says BT.2020.
     const bool hd = sourceH > 576;
     bool bt2020 = false;
+#ifdef __APPLE__
     if (CFTypeRef matrix = CVBufferCopyAttachment(buffer, kCVImageBufferYCbCrMatrixKey, nullptr)) {
         bt2020 = CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_2020);
         CFRelease(matrix);
     }
+#else
+    bt2020 = buffer->bt2020;
+#endif
     const float kr = bt2020 ? 0.2627f : hd ? 0.2126f : 0.299f;
     const float kb = bt2020 ? 0.0593f : hd ? 0.0722f : 0.114f;
     const float kg = 1.0f - kr - kb;
     // Another colour space than SDR Rec.709: converted to it.
     const ColourConversion toSdr = conversion(bufferColour(buffer), ColourSpace{});
 
+#ifdef __APPLE__
     CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
     const auto* luma = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(buffer, 0));
     const auto* chroma = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(buffer, 1));
@@ -121,6 +141,14 @@ std::optional<RgbaImage> pictureOf(const DecodedFrame& frame, int height)
     const std::size_t chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1);
     const int chromaW = int(CVPixelBufferGetWidthOfPlane(buffer, 1));
     const int chromaH = int(CVPixelBufferGetHeightOfPlane(buffer, 1));
+#else
+    const auto* luma = buffer->plane0.data();
+    const auto* chroma = buffer->plane1.data();
+    const std::size_t lumaStride = buffer->stride0;
+    const std::size_t chromaStride = buffer->stride1;
+    const int chromaW = buffer->chromaWidth;
+    const int chromaH = buffer->chromaHeight;
+#endif
     const auto sample = [&](const std::uint8_t* row, int index) -> float {
         if (tenBit)
             return float(reinterpret_cast<const std::uint16_t*>(row)[index]) / 65535.0f;
@@ -162,7 +190,9 @@ std::optional<RgbaImage> pictureOf(const DecodedFrame& frame, int height)
             px[3] = 255;
         }
     }
+#ifdef __APPLE__
     CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+#endif
     return image;
 }
 

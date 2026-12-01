@@ -4,7 +4,9 @@
 #include "encode/WavWriter.h"
 #include "model/Translate.h"
 
+#ifdef __APPLE__
 #include <Accelerate/Accelerate.h>
+#endif
 #include <onnxruntime/onnxruntime_cxx_api.h>
 
 #include <algorithm>
@@ -171,6 +173,7 @@ std::vector<int> DeepFilterConfig::erbWidths() const
 // --- STFT ---
 
 struct DeepFilterStft::Fft {
+#ifdef __APPLE__
     vDSP_DFT_Setup forward = nullptr;
     vDSP_DFT_Setup inverse = nullptr;
     std::vector<float> inReal, inImag, outReal, outImag;
@@ -188,6 +191,20 @@ struct DeepFilterStft::Fft {
         if (forward)
             vDSP_DFT_DestroySetup(forward);
     }
+#else
+    int n = 0;
+    std::vector<float> cosTable;
+    std::vector<float> sinTable;
+
+    explicit Fft(int size) : n(size), cosTable(std::size_t(size)), sinTable(std::size_t(size))
+    {
+        for (int i = 0; i < n; ++i) {
+            const double angle = 2.0 * std::numbers::pi * double(i) / double(n);
+            cosTable[std::size_t(i)] = float(std::cos(angle));
+            sinTable[std::size_t(i)] = float(std::sin(angle));
+        }
+    }
+#endif
 };
 
 DeepFilterStft::DeepFilterStft(const DeepFilterConfig& config)
@@ -219,6 +236,7 @@ void DeepFilterStft::analysis(const float* input, Complex* spectrum)
     std::copy(input, input + m_hop, m_analysisMemory.begin() + shift);
 
     Fft& t = *m_transform;
+#ifdef __APPLE__
     for (int k = 0; k < m_fft / 2; ++k) {
         t.inReal[std::size_t(k)] = m_buffer[std::size_t(2 * k)];
         t.inImag[std::size_t(k)] = m_buffer[std::size_t(2 * k + 1)];
@@ -230,11 +248,30 @@ void DeepFilterStft::analysis(const float* input, Complex* spectrum)
     spectrum[m_fft / 2] = {t.outImag[0] * scale, 0.0f};
     for (int k = 1; k < m_fft / 2; ++k)
         spectrum[k] = {t.outReal[std::size_t(k)] * scale, t.outImag[std::size_t(k)] * scale};
+#else
+    const float scale = float(2 * m_hop) / float(m_fft * m_fft);
+    const int bins = m_fft / 2 + 1;
+    for (int k = 0; k < bins; ++k) {
+        float re = 0.0f;
+        float im = 0.0f;
+        int idx = 0;
+        for (int n = 0; n < m_fft; ++n) {
+            const float x = m_buffer[std::size_t(n)];
+            re += x * t.cosTable[std::size_t(idx)];
+            im -= x * t.sinTable[std::size_t(idx)];
+            idx += k;
+            if (idx >= m_fft)
+                idx -= m_fft;
+        }
+        spectrum[k] = {re * scale, im * scale};
+    }
+#endif
 }
 
 void DeepFilterStft::synthesis(const Complex* spectrum, float* output)
 {
     Fft& t = *m_transform;
+#ifdef __APPLE__
     t.inReal[0] = spectrum[0].real();
     t.inImag[0] = spectrum[m_fft / 2].real();
     for (int k = 1; k < m_fft / 2; ++k) {
@@ -247,6 +284,21 @@ void DeepFilterStft::synthesis(const Complex* spectrum, float* output)
         m_buffer[std::size_t(2 * k)] = t.outReal[std::size_t(k)] * m_window[std::size_t(2 * k)];
         m_buffer[std::size_t(2 * k + 1)] = t.outImag[std::size_t(k)] * m_window[std::size_t(2 * k + 1)];
     }
+#else
+    const int half = m_fft / 2;
+    for (int n = 0; n < m_fft; ++n) {
+        float sum = spectrum[0].real() + ((n & 1) ? -spectrum[half].real() : spectrum[half].real());
+        int idx = n;
+        for (int k = 1; k < half; ++k) {
+            sum += 2.0f * (spectrum[k].real() * t.cosTable[std::size_t(idx)]
+                         - spectrum[k].imag() * t.sinTable[std::size_t(idx)]);
+            idx += n;
+            if (idx >= m_fft)
+                idx -= m_fft;
+        }
+        m_buffer[std::size_t(n)] = sum * m_window[std::size_t(n)];
+    }
+#endif
     for (int i = 0; i < m_hop; ++i)
         output[i] = m_buffer[std::size_t(i)] + m_synthesisMemory[std::size_t(i)];
     const int overlap = m_fft - 2 * m_hop;

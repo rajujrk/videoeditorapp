@@ -21,9 +21,6 @@
 #include <rhi/qrhi.h>
 #include <rhi/qrhi_platform.h>
 
-#import <CoreVideo/CVMetalTextureCache.h>
-#import <Metal/Metal.h>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -69,7 +66,7 @@ private:
     // renders because the GPU may still be sampling them after the frame is replaced.
     struct FrameResources {
         std::optional<tve::CompositeFrame> frame;
-        std::vector<CVMetalTextureRef> textures;
+        std::vector<RetainedGpuTexture> textures;
     };
 
     static void release(FrameResources& resources);
@@ -146,9 +143,7 @@ private:
 
 void VideoRenderer::release(FrameResources& resources)
 {
-    for (CVMetalTextureRef texture : resources.textures)
-        CFRelease(texture);
-    resources.textures.clear();
+    releaseRetainedTextures(resources.textures);
     resources.frame.reset();
 }
 

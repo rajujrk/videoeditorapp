@@ -6,13 +6,14 @@ qt_add_qml_module(tve_player
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/TechieVideoEditor/Player
     SOURCES
         VideoView.h
-        VideoView.mm
+        VideoView.cpp
         FrameCompositor.h
-        FrameCompositor.mm
+        FrameCompositor.cpp
+        RhiFactory.h
         Exporter.h
-        Exporter.mm
+        Exporter.cpp
         StillRenderer.h
-        StillRenderer.mm
+        StillRenderer.cpp
         ProxyManager.h
         ProxyManager.cpp
         ProjectController.h
@@ -53,17 +54,15 @@ qt_add_qml_module(tve_player
         AutoEdit.h
         AutoEdit.cpp
         cloud/CloudKeys.h
-        cloud/CloudKeys.mm
         cloud/CloudText.h
         cloud/CloudText.cpp
         cloud/CloudVoices.h
-        cloud/CloudVoices.mm
+        cloud/CloudVoices.cpp
         cloud/CloudFeatures.h
         cloud/CloudFeatures.cpp
         cloud/CloudMedia.h
         cloud/CloudMedia.cpp
         cloud/StickerCutout.h
-        cloud/StickerCutout.mm
         cloud/CloudServices.h
         cloud/CloudServices.cpp
         cloud/MockCloudServer.h
@@ -92,7 +91,6 @@ qt_add_qml_module(tve_player
         OverlayTransitions.cpp
         PackStore.h
         AudioPluginHost.h
-        AudioPluginHost.mm
         PackStore.cpp
         StillImage.h
         StillImage.cpp
@@ -101,12 +99,29 @@ qt_add_qml_module(tve_player
         Teleprompter.h
         Teleprompter.cpp
         NativeWindow.h
-        NativeWindow.mm
         ScopeView.h
         ScopeView.cpp
         MicrophoneAccess.h
-        MicrophoneAccess.mm
 )
+
+if(APPLE)
+    set_source_files_properties(FrameCompositor.cpp cloud/CloudVoices.cpp PROPERTIES LANGUAGE OBJCXX)
+    target_sources(tve_player PRIVATE
+        cloud/CloudKeys.mm
+        cloud/StickerCutout.mm
+        AudioPluginHost.mm
+        NativeWindow.mm
+        MicrophoneAccess.mm
+    )
+else()
+    target_sources(tve_player PRIVATE
+        cloud/CloudKeys_portable.cpp
+        cloud/StickerCutout_portable.cpp
+        AudioPluginHost_portable.cpp
+        NativeWindow_portable.cpp
+        MicrophoneAccess_portable.cpp
+    )
+endif()
 
 # The built-in template recipes (effects/templates/<name>/template.json) as :/templates/<name>/template.json.
 file(GLOB TVE_TEMPLATE_RECIPES CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR}/effects/templates
@@ -163,9 +178,15 @@ target_link_libraries(tve_player
         Qt6::ShaderToolsPrivate # (QShaderBaker: your own effects compiled in the app)
         Qt6::Network
         tve::engine
+)
+if(APPLE)
+    target_link_libraries(tve_player PRIVATE
         "-framework Metal"
         "-framework CoreVideo"
         "-framework AVFoundation"
         "-framework AVFAudio"
         "-framework Security"
-)
+    )
+elseif(WIN32)
+    target_link_libraries(tve_player PRIVATE advapi32)
+endif()

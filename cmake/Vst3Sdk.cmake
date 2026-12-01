@@ -26,6 +26,20 @@ FetchContent_MakeAvailable(vst3_pluginterfaces vst3_base vst3_public_sdk)
 
 # What hosts and plug-ins both need (interfaces, base classes, streams).
 set(_vst3 ${TVE_VST3_ROOT})
+if(APPLE)
+    set(_vst3_threadchecker ${_vst3}/public.sdk/source/common/threadchecker_mac.mm)
+    set(_vst3_module ${_vst3}/public.sdk/source/vst/hosting/module_mac.mm)
+    set(TVE_VST3_PLUGIN_ENTRY ${_vst3}/public.sdk/source/main/macmain.cpp)
+elseif(WIN32)
+    set(_vst3_threadchecker ${_vst3}/public.sdk/source/common/threadchecker_win32.cpp)
+    set(_vst3_module ${_vst3}/public.sdk/source/vst/hosting/module_win32.cpp)
+    set(TVE_VST3_PLUGIN_ENTRY ${_vst3}/public.sdk/source/main/dllmain.cpp)
+else()
+    set(_vst3_threadchecker ${_vst3}/public.sdk/source/common/threadchecker_linux.cpp)
+    set(_vst3_module ${_vst3}/public.sdk/source/vst/hosting/module_linux.cpp)
+    set(TVE_VST3_PLUGIN_ENTRY ${_vst3}/public.sdk/source/main/linuxmain.cpp)
+endif()
+
 add_library(tve_vst3_sdk STATIC
     ${_vst3}/pluginterfaces/base/conststringtable.cpp
     ${_vst3}/pluginterfaces/base/coreiids.cpp
@@ -44,13 +58,22 @@ add_library(tve_vst3_sdk STATIC
     ${_vst3}/public.sdk/source/common/commoniids.cpp
     ${_vst3}/public.sdk/source/common/commonstringconvert.cpp
     ${_vst3}/public.sdk/source/common/memorystream.cpp
-    ${_vst3}/public.sdk/source/common/threadchecker_mac.mm
+    ${_vst3_threadchecker}
     ${_vst3}/public.sdk/source/vst/vstinitiids.cpp
     ${_vst3}/public.sdk/source/vst/utility/stringconvert.cpp)
 target_include_directories(tve_vst3_sdk SYSTEM PUBLIC ${_vst3})
 target_compile_definitions(tve_vst3_sdk PUBLIC $<IF:$<CONFIG:Debug>,DEVELOPMENT=1,RELEASE=1>)
-target_compile_options(tve_vst3_sdk PRIVATE -w)
-target_link_libraries(tve_vst3_sdk PUBLIC "-framework CoreFoundation" "-framework Foundation")
+if(MSVC)
+    target_compile_options(tve_vst3_sdk PRIVATE /w)
+else()
+    target_compile_options(tve_vst3_sdk PRIVATE -w)
+endif()
+if(APPLE)
+    target_link_libraries(tve_vst3_sdk PUBLIC "-framework CoreFoundation" "-framework Foundation")
+elseif(UNIX)
+    find_package(Threads REQUIRED)
+    target_link_libraries(tve_vst3_sdk PUBLIC ${CMAKE_DL_LIBS} Threads::Threads)
+endif()
 
 # A host's helpers: loading modules, plug-in providers, process data, parameter changes.
 add_library(tve_vst3_hosting STATIC
@@ -58,12 +81,18 @@ add_library(tve_vst3_hosting STATIC
     ${_vst3}/public.sdk/source/vst/hosting/eventlist.cpp
     ${_vst3}/public.sdk/source/vst/hosting/hostclasses.cpp
     ${_vst3}/public.sdk/source/vst/hosting/module.cpp
-    ${_vst3}/public.sdk/source/vst/hosting/module_mac.mm
+    ${_vst3_module}
     ${_vst3}/public.sdk/source/vst/hosting/parameterchanges.cpp
     ${_vst3}/public.sdk/source/vst/hosting/pluginterfacesupport.cpp
     ${_vst3}/public.sdk/source/vst/hosting/plugprovider.cpp
     ${_vst3}/public.sdk/source/vst/hosting/processdata.cpp)
-target_compile_options(tve_vst3_hosting PRIVATE -w -fobjc-arc)
+if(APPLE)
+    target_compile_options(tve_vst3_hosting PRIVATE -w -fobjc-arc)
+elseif(MSVC)
+    target_compile_options(tve_vst3_hosting PRIVATE /w)
+else()
+    target_compile_options(tve_vst3_hosting PRIVATE -w)
+endif()
 target_link_libraries(tve_vst3_hosting PUBLIC tve_vst3_sdk)
 
 # A plug-in's side, for the test plug-in.
@@ -75,7 +104,9 @@ add_library(tve_vst3_plugin STATIC
     ${_vst3}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
     ${_vst3}/public.sdk/source/vst/vsteditcontroller.cpp
     ${_vst3}/public.sdk/source/common/pluginview.cpp)
-target_compile_options(tve_vst3_plugin PRIVATE -w)
+if(MSVC)
+    target_compile_options(tve_vst3_plugin PRIVATE /w)
+else()
+    target_compile_options(tve_vst3_plugin PRIVATE -w)
+endif()
 target_link_libraries(tve_vst3_plugin PUBLIC tve_vst3_sdk)
-# A plug-in bundle's entry points (compiled into the bundle itself, so they're exported).
-set(TVE_VST3_PLUGIN_ENTRY ${_vst3}/public.sdk/source/main/macmain.cpp)

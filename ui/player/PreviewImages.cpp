@@ -1,4 +1,5 @@
 #include "PreviewImages.h"
+#include "RhiFactory.h"
 
 #include <QLinearGradient>
 #include <QPainter>
@@ -74,10 +75,7 @@ QImage fromReadback(const QRhiReadbackResult& result, int w, int h)
 
 QRhi* offscreenRhi()
 {
-    static thread_local std::unique_ptr<QRhi> rhi = [] {
-        QRhiMetalInitParams params;
-        return std::unique_ptr<QRhi>(QRhi::create(QRhi::Metal, &params));
-    }();
+    static thread_local std::unique_ptr<QRhi> rhi = tve::rhi::createOffscreen();
     return rhi.get();
 }
 

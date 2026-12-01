@@ -1,6 +1,7 @@
 #include "StillRenderer.h"
 
 #include "FrameCompositor.h"
+#include "RhiFactory.h"
 
 #include "gpu/ColourPass.h"
 #include "gpu/Compositor.h"
@@ -30,8 +31,7 @@ struct StillRenderer::Impl {
 
 StillRenderer::StillRenderer() : d(std::make_unique<Impl>())
 {
-    QRhiMetalInitParams params;
-    d->rhi.reset(QRhi::create(QRhi::Metal, &params));
+    d->rhi = tve::rhi::createOffscreen();
     if (!d->rhi)
         return;
     d->compositor = std::make_unique<FrameCompositor>(d->rhi.get());
@@ -74,7 +74,7 @@ QImage StillRenderer::render(std::shared_ptr<const tve::Project> project, tve::T
     if (rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
         return {};
     const QSize canvas(project->settings.width, project->settings.height);
-    std::vector<CVMetalTextureRef> retained;
+    std::vector<RetainedGpuTexture> retained;
     QRhiTexture* picture = d->compositor->render(cb, frame, canvas, float(tve::toSeconds(time)), nullptr, retained);
     QRhiReadbackResult result;
     d->toSdr->begin();
@@ -87,8 +87,7 @@ QImage StillRenderer::render(std::shared_ptr<const tve::Project> project, tve::T
         cb->resourceUpdate(readback);
     }
     const bool ended = rhi->endOffscreenFrame() == QRhi::FrameOpSuccess; // waits for the GPU
-    for (CVMetalTextureRef texture : retained)
-        CFRelease(texture);
+    releaseRetainedTextures(retained);
     d->compositor->flushTextureCache();
     if (!ended || result.data.isEmpty())
         return {};

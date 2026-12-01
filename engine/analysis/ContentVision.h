@@ -1,9 +1,8 @@
 #pragma once
 
 #include "analysis/MediaAnalysis.h"
+#include "decode/PixelBuffer.h"
 #include "model/ContentSearch.h"
-
-#include <CoreVideo/CoreVideo.h>
 
 #include <optional>
 #include <string>
@@ -15,7 +14,7 @@ namespace tve {
 
 // One frame: the labels sure enough to keep (kLabelThreshold; most sure first, 12 at most)
 // and the lines of text, top to bottom.
-ContentFrame describeFrame(CVPixelBufferRef frame, Ticks time = 0);
+ContentFrame describeFrame(PixelBufferRef frame, Ticks time = 0);
 // A still image file (one frame at time 0); nullopt with `error` if it cannot be read.
 std::optional<ContentFrame> describeImage(const std::string& path, std::string* error = nullptr);
 

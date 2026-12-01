@@ -1,5 +1,7 @@
 #include "decode/ImageFile.h"
 
+#ifdef __APPLE__
+
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 
@@ -139,3 +141,127 @@ bool decodeInto(const std::string& path, int width, int height, Layout layout, s
 }
 
 } // namespace tve::imagefile
+
+#else // Windows and Linux: decode stills and image-sequence frames via FFmpeg
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/pixdesc.h>
+#include <libswscale/swscale.h>
+}
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <filesystem>
+
+namespace tve::imagefile {
+
+namespace {
+
+bool hasRawExtension(const std::string& path)
+{
+    std::string ext = std::filesystem::path(path).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+    return ext == ".dng" || ext == ".cr2" || ext == ".cr3" || ext == ".nef"
+        || ext == ".arw" || ext == ".raf" || ext == ".orf" || ext == ".rw2";
+}
+
+} // namespace
+
+std::optional<Info> probe(const std::string& path)
+{
+    AVFormatContext* fmt = nullptr;
+    if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0)
+        return std::nullopt;
+    if (avformat_find_stream_info(fmt, nullptr) < 0) {
+        avformat_close_input(&fmt);
+        return std::nullopt;
+    }
+    const AVCodec* decoder = nullptr;
+    const int streamIdx = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, &decoder, 0);
+    if (streamIdx < 0 || !decoder) {
+        avformat_close_input(&fmt);
+        return std::nullopt;
+    }
+    AVStream* st = fmt->streams[streamIdx];
+    const AVCodecParameters* par = st->codecpar;
+    if (par->width <= 0 || par->height <= 0) {
+        avformat_close_input(&fmt);
+        return std::nullopt;
+    }
+    const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(par->format));
+    Info info;
+    info.width = par->width;
+    info.height = par->height;
+    info.alpha = desc && (desc->flags & AV_PIX_FMT_FLAG_ALPHA);
+    info.count = st->nb_frames > 0 ? int(st->nb_frames) : 1;
+    info.raw = hasRawExtension(path);
+    info.type = decoder->name ? decoder->name : "";
+    avformat_close_input(&fmt);
+    return info;
+}
+
+bool decodeInto(const std::string& path, int width, int height, Layout layout, std::uint8_t* dest,
+                std::size_t bytesPerRow)
+{
+    if (width <= 0 || height <= 0 || !dest)
+        return false;
+    AVFormatContext* fmt = nullptr;
+    if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0)
+        return false;
+    const AVCodec* decoder = nullptr;
+    const int streamIdx = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, &decoder, 0);
+    if (streamIdx < 0 || !decoder) {
+        avformat_close_input(&fmt);
+        return false;
+    }
+    AVCodecContext* ctx = avcodec_alloc_context3(decoder);
+    if (!ctx || avcodec_parameters_to_context(ctx, fmt->streams[streamIdx]->codecpar) < 0
+        || avcodec_open2(ctx, decoder, nullptr) < 0) {
+        avcodec_free_context(&ctx);
+        avformat_close_input(&fmt);
+        return false;
+    }
+    AVPacket* pkt = av_packet_alloc();
+    AVFrame* frame = av_frame_alloc();
+    bool decoded = false;
+    while (av_read_frame(fmt, pkt) >= 0) {
+        if (pkt->stream_index == streamIdx) {
+            if (avcodec_send_packet(ctx, pkt) >= 0 && avcodec_receive_frame(ctx, frame) == 0) {
+                decoded = true;
+                av_packet_unref(pkt);
+                break;
+            }
+        }
+        av_packet_unref(pkt);
+    }
+    if (!decoded) {
+        avcodec_send_packet(ctx, nullptr);
+        decoded = avcodec_receive_frame(ctx, frame) == 0;
+    }
+    bool ok = false;
+    if (decoded) {
+        const AVPixelFormat outFmt = layout == Layout::Bgra ? AV_PIX_FMT_BGRA : AV_PIX_FMT_RGBA;
+        SwsContext* sws = sws_getContext(frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
+                                         width, height, outFmt, SWS_BILINEAR, nullptr, nullptr, nullptr);
+        if (sws) {
+            std::uint8_t* dstPlanes[] = {dest};
+            int dstStrides[] = {int(bytesPerRow)};
+            sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dstPlanes, dstStrides);
+            sws_freeContext(sws);
+            ok = true;
+        }
+    }
+    av_frame_free(&frame);
+    av_packet_free(&pkt);
+    avcodec_free_context(&ctx);
+    avformat_close_input(&fmt);
+    return ok;
+}
+
+} // namespace tve::imagefile
+
+#endif

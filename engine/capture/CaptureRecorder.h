@@ -57,7 +57,7 @@ private:
     std::chrono::steady_clock::time_point m_pausedAt; // under m_mutex
     std::thread m_writer;
     mutable std::mutex m_mutex;
-    CVPixelBufferRef m_latest = nullptr; // retained, under m_mutex
+    PixelBufferRef m_latest = nullptr; // retained, under m_mutex
     std::vector<float> m_sound;          // waiting to be written, under m_mutex
     std::int64_t m_framesWritten = 0;
     bool m_failed = false;

@@ -1,8 +1,7 @@
 #pragma once
 
+#include "decode/PixelBuffer.h"
 #include "model/Time.h"
-
-#include <CoreVideo/CoreVideo.h>
 
 #include <array>
 #include <cstdint>
@@ -20,7 +19,7 @@ namespace tve {
 
 struct CaptureCallbacks {
     // A picture (NV12, valid during the call) and when it was taken (any clock; increasing).
-    std::function<void(CVPixelBufferRef, Ticks)> frame;
+    std::function<void(PixelBufferRef, Ticks)> frame;
     // Interleaved stereo float samples at 48 kHz (the screen's system sound).
     std::function<void(const float*, int)> sound;
 };

@@ -7,7 +7,24 @@
 #include <QSize>
 #include <rhi/qshader.h>
 
-#import <CoreVideo/CVMetalTextureCache.h>
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+using RetainedGpuTexture = CFTypeRef;
+inline void releaseRetainedTextures(std::vector<RetainedGpuTexture>& retained)
+{
+    for (CFTypeRef texture : retained) {
+        if (texture)
+            CFRelease(texture);
+    }
+    retained.clear();
+}
+#else
+using RetainedGpuTexture = const void*;
+inline void releaseRetainedTextures(std::vector<RetainedGpuTexture>& retained)
+{
+    retained.clear();
+}
+#endif
 
 #include <array>
 #include <functional>
@@ -55,16 +72,20 @@ public:
     FrameCompositor(const FrameCompositor&) = delete;
     FrameCompositor& operator=(const FrameCompositor&) = delete;
 
-    // False if the device is not Metal or the shaders are missing.
+    // False if the device is unusable or the shaders are missing.
+#ifdef __APPLE__
     bool isValid() const { return m_textureCache != nullptr && m_videoFrag.isValid(); }
+#else
+    bool isValid() const { return m_rhi != nullptr && m_videoFrag.isValid(); }
+#endif
 
     // Records the passes drawing `frame` on a canvas of `canvas` pixels (call outside a
     // render pass) and returns the canvas, valid until the next render(). `overrides`, if
-    // given, replaces clips' committed visuals and effects (live preview). The Metal
+    // given, replaces clips' committed visuals and effects (live preview). On macOS, Metal
     // textures made from the frame's pixel buffers are appended to `retained`: release
-    // them (CFRelease) once the GPU has finished with this frame.
+    // them via releaseRetainedTextures() once the GPU has finished with this frame.
     QRhiTexture* render(QRhiCommandBuffer* cb, tve::CompositeFrame& frame, QSize canvas, float seconds,
-                        PreviewOverrides* overrides, std::vector<CVMetalTextureRef>& retained);
+                        PreviewOverrides* overrides, std::vector<RetainedGpuTexture>& retained);
 
     // Leaves out every clip's colour grade and look (the "before" of a comparison).
     void setUngraded(bool on) { m_ungraded = on; }
@@ -104,8 +125,8 @@ private:
 
     LayerSlot& slot(std::size_t index);
     // YUV → RGB of one layer into its slot's texture; nullptr if the buffer is unusable.
-    QRhiTexture* convertLayer(QRhiCommandBuffer* cb, LayerSlot& slot, CVPixelBufferRef buffer,
-                              std::vector<CVMetalTextureRef>& retained);
+    QRhiTexture* convertLayer(QRhiCommandBuffer* cb, LayerSlot& slot, tve::PixelBufferRef buffer,
+                              std::vector<RetainedGpuTexture>& retained);
     QRhiTexture* titleTexture(QRhiCommandBuffer* cb, tve::Id clipId, const tve::ClipText& text, double seconds,
                               double duration);
     // A drawing's picture at a moment (redrawn while it is being drawn on or taken off).
@@ -132,7 +153,9 @@ private:
                           const tve::DepthOfField& settings, float* focus);
 
     QRhi* m_rhi;
-    CVMetalTextureCacheRef m_textureCache = nullptr;
+#ifdef __APPLE__
+    void* m_textureCache = nullptr; // CVMetalTextureCacheRef
+#endif
     std::unique_ptr<QRhiSampler> m_sampler;
     QShader m_videoVert;
     QShader m_videoFrag;

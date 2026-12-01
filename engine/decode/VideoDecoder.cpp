@@ -35,13 +35,17 @@ std::string avError(int code)
 
 AVPixelFormat pickPixelFormat(AVCodecContext* context, const AVPixelFormat* formats)
 {
+#ifdef __APPLE__
     if (context->hw_device_ctx) {
         for (const AVPixelFormat* f = formats; *f != AV_PIX_FMT_NONE; ++f) {
             if (*f == AV_PIX_FMT_VIDEOTOOLBOX)
                 return *f;
         }
     }
-    // VideoToolbox cannot decode this stream (profile, bit depth…): use software.
+#else
+    (void)context;
+#endif
+    // Hardware cannot decode this stream (profile, bit depth…): use software.
     for (const AVPixelFormat* f = formats; *f != AV_PIX_FMT_NONE; ++f) {
         if (!(av_pix_fmt_desc_get(*f)->flags & AV_PIX_FMT_FLAG_HWACCEL))
             return *f;
@@ -49,6 +53,7 @@ AVPixelFormat pickPixelFormat(AVCodecContext* context, const AVPixelFormat* form
     return AV_PIX_FMT_NONE;
 }
 
+#ifdef __APPLE__
 CFStringRef matrixAttachment(AVColorSpace space, int height)
 {
     switch (space) {
@@ -95,6 +100,27 @@ CVPixelBufferPoolRef createPool(int width, int height, int pixelFormat)
     CFRelease(format);
     return pool;
 }
+#else
+int swsColorspaceFromAv(AVColorSpace space, int height, bool* isBt2020 = nullptr)
+{
+    switch (space) {
+    case AVCOL_SPC_BT709:
+        if (isBt2020) *isBt2020 = false;
+        return SWS_CS_ITU709;
+    case AVCOL_SPC_BT2020_NCL:
+    case AVCOL_SPC_BT2020_CL:
+        if (isBt2020) *isBt2020 = true;
+        return SWS_CS_BT2020;
+    case AVCOL_SPC_BT470BG:
+    case AVCOL_SPC_SMPTE170M:
+        if (isBt2020) *isBt2020 = false;
+        return SWS_CS_ITU601;
+    default:
+        if (isBt2020) *isBt2020 = false;
+        return height > 576 ? SWS_CS_ITU709 : SWS_CS_ITU601;
+    }
+}
+#endif
 
 // The same layout with an alpha plane (the planes of a picture and its separate alpha).
 AVPixelFormat withAlphaPlane(int format)
@@ -157,10 +183,12 @@ struct VideoDecoder::Impl {
     AVPacket* packet = nullptr;
     AVFrame* frame = nullptr;
     SwsContext* sws = nullptr;
+#ifdef __APPLE__
     CVPixelBufferPoolRef pool = nullptr;
     int poolWidth = 0;
     int poolHeight = 0;
     int poolFormat = 0;
+#endif
 
     int streamIndex = -1;
     AVRational timeBase{};
@@ -191,8 +219,10 @@ struct VideoDecoder::Impl {
         av_packet_free(&alphaPacket);
         avcodec_free_context(&alphaCodec);
         sws_freeContext(sws);
+#ifdef __APPLE__
         if (pool)
             CVPixelBufferPoolRelease(pool);
+#endif
         av_frame_free(&frame);
         av_packet_free(&packet);
         avcodec_free_context(&codec);
@@ -202,10 +232,12 @@ struct VideoDecoder::Impl {
 
     Ticks framePts() const;
     std::optional<DecodedFrame> takeFrame(Ticks pts);
-    CVPixelBufferRef convertToYuv();
-    CVPixelBufferRef convertToBgra();
+    PixelBufferRef convertToYuv();
+    PixelBufferRef convertToBgra();
+#ifdef __APPLE__
     bool ensurePool(int pixelFormat);
     bool ensurePool(int pixelFormat, int width, int height);
+#endif
     // The alpha stream: fed a packet's additional data, drained into alphaFrames.
     void sendAlpha(const AVPacket* source);
     void receiveAlpha();
@@ -307,11 +339,11 @@ Ticks VideoDecoder::Impl::framePts() const
 
 std::optional<DecodedFrame> VideoDecoder::Impl::takeFrame(Ticks pts)
 {
-
     // Each picture says its colour space (the frame's own tags, else the stream's).
     const ColourSpace tagged = frame->color_primaries != AVCOL_PRI_UNSPECIFIED || frame->color_trc != AVCOL_TRC_UNSPECIFIED
                                    ? colourFromTags(frame->color_primaries, frame->color_trc)
                                    : info.colour;
+#ifdef __APPLE__
     if (frame->format == AV_PIX_FMT_VIDEOTOOLBOX) {
         info.hardwareAccelerated = true;
         auto buffer = reinterpret_cast<CVPixelBufferRef>(frame->data[3]);
@@ -319,15 +351,17 @@ std::optional<DecodedFrame> VideoDecoder::Impl::takeFrame(Ticks pts)
         tagBuffer(buffer, tagged);
         return DecodedFrame(buffer, pts);
     }
+#endif
 
     info.hardwareAccelerated = false;
-    CVPixelBufferRef buffer = info.hasAlpha ? convertToBgra() : convertToYuv();
+    PixelBufferRef buffer = info.hasAlpha ? convertToBgra() : convertToYuv();
     if (!buffer)
         return std::nullopt;
     tagBuffer(buffer, tagged);
     return DecodedFrame(buffer, pts);
 }
 
+#ifdef __APPLE__
 bool VideoDecoder::Impl::ensurePool(int pixelFormat)
 {
     return ensurePool(pixelFormat, frame->width, frame->height);
@@ -345,6 +379,7 @@ bool VideoDecoder::Impl::ensurePool(int pixelFormat, int width, int height)
     }
     return pool != nullptr;
 }
+#endif
 
 std::optional<DecodedFrame> VideoDecoder::Impl::sequenceFrame()
 {
@@ -355,9 +390,9 @@ std::optional<DecodedFrame> VideoDecoder::Impl::sequenceFrame()
     lastPts = pts;
     const int width = info.width;
     const int height = info.height;
-    CVPixelBufferRef buffer = nullptr;
+    PixelBufferRef buffer = nullptr;
     if (info.hasAlpha) {
-        // Drawn straight into the frame.
+#ifdef __APPLE__
         if (!ensurePool(kCVPixelFormatType_32BGRA, width, height)
             || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &buffer) != kCVReturnSuccess)
             return std::nullopt;
@@ -366,31 +401,46 @@ std::optional<DecodedFrame> VideoDecoder::Impl::sequenceFrame()
                                               static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddress(buffer)),
                                               CVPixelBufferGetBytesPerRow(buffer));
         CVPixelBufferUnlockBaseAddress(buffer, 0);
-        if (!ok) { // an unreadable frame shows black and clear, not the end of the clip
+        if (!ok) {
             CVPixelBufferLockBaseAddress(buffer, 0);
             std::memset(CVPixelBufferGetBaseAddress(buffer), 0, CVPixelBufferGetBytesPerRow(buffer) * std::size_t(height));
             CVPixelBufferUnlockBaseAddress(buffer, 0);
         }
+#else
+        buffer = createPixelBuffer(width, height, PixelFormat::BGRA);
+        if (!buffer)
+            return std::nullopt;
+        if (!imagefile::decodeInto(sequenceFiles[index], width, height, imagefile::Layout::Bgra,
+                                   buffer->plane0.data(), buffer->stride0))
+            std::fill(buffer->plane0.begin(), buffer->plane0.end(), std::uint8_t(0));
+#endif
     } else {
         const std::size_t stride = std::size_t(width) * 4;
         sequencePixels.resize(stride * std::size_t(height));
         if (!imagefile::decodeInto(sequenceFiles[index], width, height, imagefile::Layout::Bgra, sequencePixels.data(),
                                    stride))
             std::fill(sequencePixels.begin(), sequencePixels.end(), std::uint8_t(0));
+#ifdef __APPLE__
         if (!ensurePool(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, width, height)
             || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &buffer) != kCVReturnSuccess)
             return std::nullopt;
+#else
+        buffer = createPixelBuffer(width, height, PixelFormat::NV12);
+        if (!buffer)
+            return std::nullopt;
+#endif
         // sRGB pictures as BT.709 video range, as the compositor reads untagged NV12.
         sws = sws_getCachedContext(sws, width, height, AV_PIX_FMT_BGRA, width, height, AV_PIX_FMT_NV12, SWS_BILINEAR,
                                    nullptr, nullptr, nullptr);
         if (!sws) {
-            CVPixelBufferRelease(buffer);
+            releasePixelBuffer(buffer);
             return std::nullopt;
         }
         const int* bt709 = sws_getCoefficients(SWS_CS_ITU709);
         sws_setColorspaceDetails(sws, bt709, 1, bt709, 0, 0, 1 << 16, 1 << 16);
         const std::uint8_t* source[] = {sequencePixels.data()};
         const int sourceStrides[] = {int(stride)};
+#ifdef __APPLE__
         CVPixelBufferLockBaseAddress(buffer, 0);
         std::uint8_t* planes[] = {static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)),
                                   static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(buffer, 1))};
@@ -400,15 +450,23 @@ std::optional<DecodedFrame> VideoDecoder::Impl::sequenceFrame()
         CVPixelBufferUnlockBaseAddress(buffer, 0);
         CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2,
                               kCVAttachmentMode_ShouldPropagate);
+#else
+        std::uint8_t* planes[] = {buffer->plane0.data(), buffer->plane1.data()};
+        const int strides[] = {int(buffer->stride0), int(buffer->stride1)};
+        sws_scale(sws, source, sourceStrides, 0, height, planes, strides);
+        buffer->bt2020 = false;
+#endif
     }
     tagBuffer(buffer, info.colour);
     return DecodedFrame(buffer, pts);
 }
 
-CVPixelBufferRef VideoDecoder::Impl::convertToBgra()
+PixelBufferRef VideoDecoder::Impl::convertToBgra()
 {
+#ifdef __APPLE__
     if (!ensurePool(kCVPixelFormatType_32BGRA))
         return nullptr;
+#endif
     // A VP9 picture's separate alpha joins its planes as a fourth.
     AVPixelFormat source = static_cast<AVPixelFormat>(frame->format);
     const std::uint8_t* data[4] = {frame->data[0], frame->data[1], frame->data[2], frame->data[3]};
@@ -427,10 +485,15 @@ CVPixelBufferRef VideoDecoder::Impl::convertToBgra()
                                SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (!sws)
         return nullptr;
+#ifdef __APPLE__
     const CFStringRef matrix = matrixAttachment(frame->colorspace, frame->height);
     const int* coefficients = sws_getCoefficients(swsColorspace(matrix));
+#else
+    const int* coefficients = sws_getCoefficients(swsColorspaceFromAv(frame->colorspace, frame->height));
+#endif
     sws_setColorspaceDetails(sws, coefficients, frame->color_range == AVCOL_RANGE_JPEG ? 1 : 0, coefficients, 1, 0,
                              1 << 16, 1 << 16);
+#ifdef __APPLE__
     CVPixelBufferRef buffer = nullptr;
     if (CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &buffer) != kCVReturnSuccess)
         return nullptr;
@@ -440,25 +503,40 @@ CVPixelBufferRef VideoDecoder::Impl::convertToBgra()
     sws_scale(sws, data, lines, 0, frame->height, planes, strides);
     CVPixelBufferUnlockBaseAddress(buffer, 0);
     return buffer;
+#else
+    PixelBufferRef buffer = createPixelBuffer(frame->width, frame->height, PixelFormat::BGRA);
+    if (!buffer)
+        return nullptr;
+    std::uint8_t* planes[] = {buffer->plane0.data()};
+    const int strides[] = {int(buffer->stride0)};
+    sws_scale(sws, data, lines, 0, frame->height, planes, strides);
+    return buffer;
+#endif
 }
 
 // NV12, or P010 for more than 8 bits a sample (HDR would band in 8).
-CVPixelBufferRef VideoDecoder::Impl::convertToYuv()
+PixelBufferRef VideoDecoder::Impl::convertToYuv()
 {
     const bool tenBit = info.highBitDepth;
+#ifdef __APPLE__
     if (!ensurePool(tenBit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
         return nullptr;
-
     const CFStringRef matrix = matrixAttachment(frame->colorspace, frame->height);
+    const int cs = swsColorspace(matrix);
+#else
+    bool isBt2020 = false;
+    const int cs = swsColorspaceFromAv(frame->colorspace, frame->height, &isBt2020);
+#endif
     sws = sws_getCachedContext(sws, frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
                                frame->width, frame->height, tenBit ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12, SWS_BILINEAR,
                                nullptr, nullptr, nullptr);
     if (!sws)
         return nullptr;
-    const int* coefficients = sws_getCoefficients(swsColorspace(matrix));
+    const int* coefficients = sws_getCoefficients(cs);
     const int sourceFullRange = frame->color_range == AVCOL_RANGE_JPEG ? 1 : 0;
     sws_setColorspaceDetails(sws, coefficients, sourceFullRange, coefficients, 0, 0, 1 << 16, 1 << 16);
 
+#ifdef __APPLE__
     CVPixelBufferRef buffer = nullptr;
     if (CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &buffer) != kCVReturnSuccess)
         return nullptr;
@@ -473,6 +551,17 @@ CVPixelBufferRef VideoDecoder::Impl::convertToYuv()
 
     CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, matrix, kCVAttachmentMode_ShouldPropagate);
     return buffer;
+#else
+    PixelBufferRef buffer = createPixelBuffer(frame->width, frame->height,
+                                              tenBit ? PixelFormat::P010 : PixelFormat::NV12);
+    if (!buffer)
+        return nullptr;
+    std::uint8_t* planes[] = {buffer->plane0.data(), buffer->plane1.data()};
+    const int strides[] = {int(buffer->stride0), int(buffer->stride1)};
+    sws_scale(sws, frame->data, frame->linesize, 0, frame->height, planes, strides);
+    buffer->bt2020 = isBt2020;
+    return buffer;
+#endif
 }
 
 VideoDecoder::VideoDecoder(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
@@ -572,6 +661,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(const std::string& path, std::s
     if (const AVPacketSideData* sphere = av_packet_side_data_get(stream->codecpar->coded_side_data,
                                                                  stream->codecpar->nb_coded_side_data, AV_PKT_DATA_SPHERICAL))
         d->info.spherical = reinterpret_cast<const AVSphericalMapping*>(sphere->data)->projection == AV_SPHERICAL_EQUIRECTANGULAR;
+#ifdef __APPLE__
     for (int i = 0; !d->info.hasAlpha; ++i) {
         const AVCodecHWConfig* config = avcodec_get_hw_config(decoder, i);
         if (!config)
@@ -583,6 +673,7 @@ std::unique_ptr<VideoDecoder> VideoDecoder::open(const std::string& path, std::s
             break;
         }
     }
+#endif
     d->codec->get_format = pickPixelFormat;
     d->codec->thread_count = 0; // software fallback: one thread per core
     // VideoToolbox does the decoding; frame threading would only add a frame of delay per

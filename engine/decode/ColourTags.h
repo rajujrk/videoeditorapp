@@ -1,8 +1,7 @@
 #pragma once
 
+#include "decode/PixelBuffer.h"
 #include "model/Colour.h"
-
-#include <CoreVideo/CoreVideo.h>
 
 namespace tve {
 
@@ -10,9 +9,9 @@ namespace tve {
 // AVColorTransferCharacteristic values): untagged and unknown values read as SDR Rec.709.
 ColourSpace colourFromTags(int primaries, int transfer);
 
-// The same on a pixel buffer, as CoreVideo attachments (kCVImageBufferColorPrimariesKey,
-// kCVImageBufferTransferFunctionKey) that propagate with it, and back.
-void tagBuffer(CVPixelBufferRef buffer, ColourSpace colour);
-ColourSpace bufferColour(CVPixelBufferRef buffer);
+// The same on a pixel buffer: CoreVideo attachments on macOS, or stored directly on the
+// portable PixelBuffer on Windows and Linux.
+void tagBuffer(PixelBufferRef buffer, ColourSpace colour);
+ColourSpace bufferColour(PixelBufferRef buffer);
 
 } // namespace tve

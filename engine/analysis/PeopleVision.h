@@ -1,9 +1,8 @@
 #pragma once
 
 #include "analysis/MediaAnalysis.h"
+#include "decode/PixelBuffer.h"
 #include "model/People.h"
-
-#include <CoreVideo/CoreVideo.h>
 
 #include <cstdint>
 #include <optional>
@@ -27,15 +26,15 @@ enum class SegmentationQuality { Fast, Balanced, Accurate };
 
 // The people in a frame as a matte (smaller than the frame; scale it up). Empty when Vision
 // cannot read the frame.
-PersonMatte segmentPeople(CVPixelBufferRef frame, SegmentationQuality quality = SegmentationQuality::Balanced);
+PersonMatte segmentPeople(PixelBufferRef frame, SegmentationQuality quality = SegmentationQuality::Balanced);
 
 // Smart cutout: what stands out in the frame under `box` (picture fractions) as a matte —
 // the foreground instances (Vision's subject lifting) that the box mostly covers, or the one
 // it covers most. Empty when there is none.
-PersonMatte segmentSubject(CVPixelBufferRef frame, const FaceBox& box);
+PersonMatte segmentSubject(PixelBufferRef frame, const FaceBox& box);
 
 // The faces in a frame (picture fractions, origin top left).
-std::vector<FaceBox> detectFaces(CVPixelBufferRef frame);
+std::vector<FaceBox> detectFaces(PixelBufferRef frame);
 
 // A face's parts, for the beauty filter: points in picture fractions, origin top left.
 struct FacePoint {
@@ -52,7 +51,7 @@ struct FaceParts {
 
 // The faces in a frame with their landmarks (Vision's face landmarks). Empty when there are
 // none or Vision cannot read the frame.
-std::vector<FaceParts> detectFaceParts(CVPixelBufferRef frame);
+std::vector<FaceParts> detectFaceParts(PixelBufferRef frame);
 
 // Where the beauty filter works, `width` × `height` (smaller than the picture; scale it up):
 // two bytes a pixel, rows top first — the skin of each face (its outline and forehead, the
@@ -70,7 +69,7 @@ BeautyMask beautyMask(const std::vector<FaceParts>& faces, int width, int height
 
 // Where the subject of a frame is: the faces (all of them, or the largest when they are far
 // apart), else what draws the eye, else nothing.
-std::optional<FaceBox> findSubjectIn(CVPixelBufferRef frame);
+std::optional<FaceBox> findSubjectIn(PixelBufferRef frame);
 
 // A whole file's faces, frame by frame (every frame, at most 30 a second).
 std::optional<std::vector<FaceFrame>> findFaces(const std::string& path, const AnalysisProgress& progress = {},

@@ -2,6 +2,7 @@
 
 #include "Language.h"
 #include "FrameCompositor.h"
+#include "RhiFactory.h"
 #include "StillRenderer.h"
 
 #include "decode/AudioDecoder.h"
@@ -9,6 +10,7 @@
 #include "gpu/ColourPass.h"
 #include "gpu/Compositor.h"
 #include "audio/dsp/Biquad.h"
+#include "playback/AutoreleasePool.h"
 #include "playback/TimelineAudio.h"
 #include "playback/TimelinePlayback.h"
 
@@ -294,8 +296,7 @@ Exporter::Result Exporter::render(std::shared_ptr<const tve::Project> project, c
         return result;
     }
 
-    QRhiMetalInitParams params;
-    std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Metal, &params));
+    std::unique_ptr<QRhi> rhi = tve::rhi::createOffscreen();
     if (!rhi)
         return abandon(QStringLiteral("cannot use the GPU"));
     // Members of the GPU objects must go before the device, so keep them in this scope.
@@ -345,7 +346,8 @@ Exporter::Result Exporter::render(std::shared_ptr<const tve::Project> project, c
         tve::CompositeFrame current{0, {}};
 
         for (std::int64_t n = 0; n < totalFrames; ++n) {
-            @autoreleasepool { // each frame's Metal and Core Video objects go with it
+            {
+                tve::AutoreleasePool pool; // each frame's Metal and Core Video objects go with it on macOS
                 const tve::Ticks time = from + n * frameTicks;
                 // The newest composite at or before this frame's time (a gap keeps its black).
                 for (;;) {
@@ -363,7 +365,7 @@ Exporter::Result Exporter::render(std::shared_ptr<const tve::Project> project, c
                 QRhiCommandBuffer* cb = nullptr;
                 if (rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
                     return abandon(QStringLiteral("the GPU stopped responding"));
-                std::vector<CVMetalTextureRef> retained;
+                std::vector<RetainedGpuTexture> retained;
                 QRhiTexture* picture = compositor.render(cb, current, canvas, float(tve::toSeconds(time)), nullptr, retained);
                 fileColour.begin();
                 picture = fileColour.apply(cb, picture, toFile);
@@ -386,8 +388,7 @@ Exporter::Result Exporter::render(std::shared_ptr<const tve::Project> project, c
                     cb->resourceUpdate(readback);
                 }
                 const bool ended = rhi->endOffscreenFrame() == QRhi::FrameOpSuccess; // waits for the GPU
-                for (CVMetalTextureRef texture : retained)
-                    CFRelease(texture);
+                releaseRetainedTextures(retained);
                 compositor.flushTextureCache();
                 if (!ended || lumaData.data.isEmpty() || (!rgba && chromaData.data.isEmpty()))
                     return abandon(QStringLiteral("rendering frame %1 failed").arg(n));

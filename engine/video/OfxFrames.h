@@ -43,7 +43,7 @@ private:
     };
     DecodedFrame process(Id clipId, const DecodedFrame& frame, std::vector<ClipEffect>& effects, double seconds);
     // The picture into m_pixels (straight RGBA, 0..1, top row first); false if it can't be.
-    bool toRgba(CVPixelBufferRef source, int width, int height);
+    bool toRgba(PixelBufferRef source, int width, int height);
 
     std::map<Id, std::vector<Running>> m_clips;
     VTPixelTransferSessionRef m_transfer = nullptr;

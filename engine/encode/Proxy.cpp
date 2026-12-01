@@ -12,8 +12,6 @@ extern "C" {
 #include <filesystem>
 #include <vector>
 
-#include <CoreVideo/CoreVideo.h>
-
 namespace tve {
 
 std::pair<int, int> proxySize(int width, int height, int maxHeight)
@@ -66,9 +64,10 @@ bool makeProxy(const std::string& source, const std::string& destination, const 
     const double expected = std::max(1.0, toSeconds(info.duration) * info.frameRate.num / info.frameRate.den);
     std::int64_t frames = 0;
     while (auto frame = decoder->nextFrame()) {
-        CVPixelBufferRef buffer = frame->pixelBuffer();
+        PixelBufferRef buffer = frame->pixelBuffer();
         if (!buffer)
             continue;
+#ifdef __APPLE__
         const OSType format = CVPixelBufferGetPixelFormatType(buffer);
         const bool tenBit = format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
                          || format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange;
@@ -76,7 +75,15 @@ bool makeProxy(const std::string& source, const std::string& destination, const 
                             || format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange;
         const int sourceW = int(CVPixelBufferGetWidth(buffer));
         const int sourceH = int(CVPixelBufferGetHeight(buffer));
-        scaler = sws_getCachedContext(scaler, sourceW, sourceH, tenBit ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12, width,
+        const AVPixelFormat inFmt = tenBit ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12;
+#else
+        const bool tenBit = buffer->isTenBit();
+        const bool fullRange = buffer->isFullRange();
+        const int sourceW = buffer->width;
+        const int sourceH = buffer->height;
+        const AVPixelFormat inFmt = buffer->isBgra() ? AV_PIX_FMT_BGRA : (tenBit ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12);
+#endif
+        scaler = sws_getCachedContext(scaler, sourceW, sourceH, inFmt, width,
                                       height, AV_PIX_FMT_NV12, SWS_BILINEAR, nullptr, nullptr, nullptr);
         if (!scaler)
             return abandon("cannot scale the pictures");
@@ -84,6 +91,7 @@ bool makeProxy(const std::string& source, const std::string& destination, const 
         const int* bt709 = sws_getCoefficients(SWS_CS_ITU709);
         sws_setColorspaceDetails(scaler, bt709, fullRange ? 1 : 0, bt709, 0, 0, 1 << 16, 1 << 16);
 
+#ifdef __APPLE__
         CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
         const std::uint8_t* planes[] = {static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)),
                                         static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(buffer, 1))};
@@ -93,6 +101,13 @@ bool makeProxy(const std::string& source, const std::string& destination, const 
         const int outStrides[] = {width, width};
         sws_scale(scaler, planes, strides, 0, sourceH, out, outStrides);
         CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+#else
+        const std::uint8_t* planes[] = {buffer->plane0.data(), buffer->plane1.empty() ? nullptr : buffer->plane1.data()};
+        const int strides[] = {int(buffer->stride0), int(buffer->stride1)};
+        std::uint8_t* out[] = {luma.data(), chroma.data()};
+        const int outStrides[] = {width, width};
+        sws_scale(scaler, planes, strides, 0, sourceH, out, outStrides);
+#endif
 
         if (!writer->writeVideo(luma.data(), width, chroma.data(), width))
             return abandon(writer->lastError());

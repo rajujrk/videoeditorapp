@@ -1,8 +1,7 @@
 #pragma once
 
+#include "decode/PixelBuffer.h"
 #include "model/People.h"
-
-#include <CoreVideo/CoreVideo.h>
 
 #include <cstdint>
 #include <string>
@@ -33,7 +32,7 @@ bool setDepthModel(const std::string& packagePath, std::string* error = nullptr)
 bool hasDepthModel();
 
 // A frame's depth (empty without a model, or if the model failed).
-DepthMap estimateDepth(CVPixelBufferRef frame);
+DepthMap estimateDepth(PixelBufferRef frame);
 
 // The nearness to keep sharp: with autofocus, the largest face's (of `faces`, picture
 // fractions) or, with none, the nearest subject's (what is nearer than nine pixels in ten);

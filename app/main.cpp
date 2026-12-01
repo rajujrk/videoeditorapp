@@ -132,7 +132,13 @@ int main(int argc, char* argv[])
     // engine starts; an explicit QV4_GC_TIMELIMIT still wins.
     if (!qEnvironmentVariableIsSet("QV4_GC_TIMELIMIT"))
         qputenv("QV4_GC_TIMELIMIT", "0");
+#if defined(Q_OS_MACOS)
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
+#elif defined(Q_OS_WIN)
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+#else
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+#endif
     // Basic is the one Controls style that takes all its colors from the palette, which
     // Main.qml fills from the theme tokens.
     QQuickStyle::setStyle(QStringLiteral("Basic"));

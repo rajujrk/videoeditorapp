@@ -19,15 +19,11 @@ add_library(tve_engine STATIC
     encode/Proxy.h
     encode/Proxy.cpp
     encode/LivePhoto.h
-    encode/LivePhoto.mm
     encode/WavWriter.h
     encode/WavWriter.cpp
     encode/VideoProcessing.h
-    encode/VideoProcessing.mm
     capture/Capture.h
-    capture/Capture.mm
     capture/CaptureRecorder.h
-    capture/CaptureRecorder.mm
     imports/ImportSources.h
     analysis/Highlights.h
     analysis/Highlights.cpp
@@ -35,14 +31,8 @@ add_library(tve_engine STATIC
     audio/plugins/AudioPlugin.h
     audio/plugins/AudioPlugin.cpp
     audio/plugins/PluginFormats.h
-    audio/plugins/AudioUnitPlugin.mm
-    audio/plugins/Vst3Plugin.mm
     video/OfxHost.h
-    video/OfxHost.mm
     video/OfxFrames.h
-    video/OfxFrames.mm
-    packs/Packs.mm
-    imports/ImportSources.mm
     playback/FrameQueue.h
     playback/FrameSource.h
     playback/FrameMirror.h
@@ -67,13 +57,8 @@ add_library(tve_engine STATIC
     analysis/MotionAnalysis.h
     analysis/MotionAnalysis.cpp
     analysis/Tracking.h
-    analysis/Tracking.mm
-    analysis/PeopleVision.mm
-    analysis/VisionSupport.h
     analysis/ContentVision.h
-    analysis/ContentVision.mm
     analysis/DepthVision.h
-    analysis/DepthVision.mm
     speech/Transcriber.h
     speech/Transcriber.cpp
     speech/SpeechEnhancer.h
@@ -124,13 +109,50 @@ endforeach()
 configure_file(audio/BuiltinSounds.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/BuiltinSounds.cpp @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TVE_SOUND_RECIPES})
 target_sources(tve_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/BuiltinSounds.cpp)
-set_source_files_properties(audio/MiniaudioImpl.c PROPERTIES COMPILE_OPTIONS "-w")
+if(APPLE)
+    target_sources(tve_engine PRIVATE
+        encode/LivePhoto.mm
+        encode/VideoProcessing.mm
+        capture/Capture.mm
+        capture/CaptureRecorder.mm
+        audio/plugins/AudioUnitPlugin.mm
+        audio/plugins/Vst3Plugin.mm
+        video/OfxHost.mm
+        video/OfxFrames.mm
+        packs/Packs.mm
+        imports/ImportSources.mm
+        analysis/Tracking.mm
+        analysis/PeopleVision.mm
+        analysis/VisionSupport.h
+        analysis/ContentVision.mm
+        analysis/DepthVision.mm
+    )
+    set_source_files_properties(encode/LivePhoto.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+else()
+    target_sources(tve_engine PRIVATE
+        encode/LivePhoto_portable.cpp
+        encode/VideoProcessing_portable.cpp
+        capture/Capture_portable.cpp
+        capture/CaptureRecorder_portable.cpp
+        audio/plugins/Plugins_portable.cpp
+        video/Ofx_portable.cpp
+        packs/Packs_portable.cpp
+        imports/ImportSources_portable.cpp
+        analysis/Vision_portable.cpp
+    )
+endif()
+
+if(MSVC)
+    set_source_files_properties(audio/MiniaudioImpl.c PROPERTIES COMPILE_OPTIONS "/w")
+else()
+    set_source_files_properties(audio/MiniaudioImpl.c PROPERTIES COMPILE_OPTIONS "-w")
+endif()
 
 # ThorVG (MIT) draws Lottie stickers; vcpkg builds it as a static library with its Lottie loader.
 find_path(THORVG_INCLUDE_DIR thorvg.h PATH_SUFFIXES thorvg-1 REQUIRED)
 find_library(THORVG_LIBRARY thorvg-1 REQUIRED)
 
-# whisper.cpp (MIT) on ggml (MIT, with its Metal backend) for speech to text.
+# whisper.cpp (MIT) on ggml (MIT, with its Metal backend on macOS) for speech to text.
 find_package(whisper CONFIG REQUIRED)
 
 # RNNoise (BSD-3-Clause, model data CC0) for live voice noise reduction, and ONNX Runtime
@@ -147,40 +169,47 @@ target_include_directories(tve_engine SYSTEM PRIVATE ${MINIAUDIO_INCLUDE_DIR} ${
 target_link_libraries(tve_engine
     PUBLIC
         tve::core
-        "-framework CoreVideo"
-        "-framework CoreFoundation"
     PRIVATE
         tve::ffmpeg
         ${THORVG_LIBRARY}
         whisper
         rnnoise::rnnoise
         onnxruntime::onnxruntime
-        "-framework Accelerate"
-        "-framework Foundation"
-        "-framework Vision"
-        "-framework CoreImage"
-        "-framework CoreML"
-        "-framework CoreGraphics"
-        "-framework ScreenCaptureKit"
-        "-framework AVFoundation"
-        "-framework ApplicationServices"
         nlohmann_json::nlohmann_json
-        "-framework VideoToolbox"
-        "-framework CoreMedia"
-        "-framework CoreAudio"
-        "-framework AudioToolbox"
-        "-framework AppKit"
-        "-framework ImageIO"
-        "-framework Security"
-        "-framework CoreAudioKit"
         tve_vst3_hosting
         tve_openfx_api
-        "-framework Metal"
-        "-framework AVFAudio"
-        "-framework Photos"
-        "-framework iTunesLibrary"
-        "-framework ImageCaptureCore"
 )
+if(APPLE)
+    target_link_libraries(tve_engine
+        PUBLIC
+            "-framework CoreVideo"
+            "-framework CoreFoundation"
+        PRIVATE
+            "-framework Accelerate"
+            "-framework Foundation"
+            "-framework Vision"
+            "-framework CoreImage"
+            "-framework CoreML"
+            "-framework CoreGraphics"
+            "-framework ScreenCaptureKit"
+            "-framework AVFoundation"
+            "-framework ApplicationServices"
+            "-framework VideoToolbox"
+            "-framework CoreMedia"
+            "-framework CoreAudio"
+            "-framework AudioToolbox"
+            "-framework AppKit"
+            "-framework ImageIO"
+            "-framework Security"
+            "-framework CoreAudioKit"
+            "-framework Metal"
+            "-framework AVFAudio"
+            "-framework Photos"
+            "-framework iTunesLibrary"
+            "-framework ImageCaptureCore"
+    )
+elseif(UNIX)
+    find_package(Threads REQUIRED)
+    target_link_libraries(tve_engine PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
 tve_set_warnings(tve_engine)
-# (Written for automatic reference counting; the rest of the engine counts by hand.)
-set_source_files_properties(encode/LivePhoto.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)

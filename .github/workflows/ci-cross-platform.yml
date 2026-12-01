@@ -1,0 +1,80 @@
+name: Cross-Platform Build
+
+on:
+  push:
+    branches: [main, "feat/windows-linux-support"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-15
+            preset: macos-release
+            qt_arch: ""
+          - name: Linux x64
+            os: ubuntu-24.04
+            preset: linux-release
+            qt_arch: linux_gcc_64
+          - name: Windows x64
+            os: windows-2022
+            preset: windows-release
+            qt_arch: win64_msvc2022_64
+
+    runs-on: ${{ matrix.os }}
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/.vcpkg
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config nasm yasm libgl1-mesa-dev libxkbcommon-dev libasound2-dev libpulse-dev
+
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: brew install cmake ninja pkg-config qt
+
+      - name: Install Qt 6 (Linux / Windows)
+        if: runner.os != 'macOS'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.2"
+          arch: ${{ matrix.qt_arch }}
+          modules: qtshadertools
+
+      - name: Setup MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Bootstrap vcpkg
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            QT_DIR="$(brew --prefix qt)"
+          else
+            QT_DIR="${{ env.Qt6_DIR }}"
+          fi
+          cmake --preset ${{ matrix.preset }} -DCMAKE_PREFIX_PATH="$QT_DIR"
+
+      - name: Build
+        shell: bash
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Run core tests
+        shell: bash
+        run: ctest --preset ${{ matrix.preset }} -R tve_core_tests --output-on-failure
